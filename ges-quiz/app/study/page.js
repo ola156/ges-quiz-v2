@@ -36,7 +36,7 @@ export default async function StudyHome() {
 
   return (
     <div className="stack">
-        <h1>{TRACKS[track] || ''} {track === 'university' ? 'Courses' : 'Subjects'}</h1>
+        <h1>{TRACKS[track] || ''} {track === 'university' ? 'Courses' : 'Syllabus'}</h1>
         {!subjects.length ? (
           <section className="card stack tight">
             <h2 className="card-h">{TRACKS[track] || 'Your exam'} study is being prepared</h2>
@@ -66,7 +66,6 @@ export default async function StudyHome() {
           </ol>
         )}
 
-        {voteSubjects.length > 0 && <VoteList subjects={voteSubjects} mine={myVotes} />}
 
         <section className="card stack tight">
           <h2 className="card-h">{track === 'university' ? 'Want your course added?' : 'Can\'t find the subject you want?'}</h2>

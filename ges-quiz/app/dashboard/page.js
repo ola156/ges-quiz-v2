@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation';
 import { auth } from '@clerk/nextjs/server';
 import CodeBox from '../../components/CodeBox';
 import MathText from '../../components/MathText';
-import { getMember, getTutorAccount, tutorStatus, tutorReady, hasName, TRACKS } from '../../lib/member';
+import { getMember, getTutorAccount, tutorStatus, tutorReady, TRACKS } from '../../lib/member';
 import { schoolName } from '../../lib/schools';
 import { listSubjects, getProgress, flatten, isDone, statusText } from '../../lib/study';
 import { db } from '../../lib/supabase';
@@ -17,8 +17,6 @@ export default async function Dashboard() {
   if (!userId) redirect('/sign-in');
   const member = await getMember(userId);
   if (!member) redirect('/onboarding');
-  // Students who signed up by email code before names were required are asked once.
-  if (member.role !== 'tutor' && !hasName(member)) redirect('/onboarding?edit=1');
 
   return (
     <div className="stack">
@@ -92,7 +90,7 @@ async function StudentView({ member, userId }) {
     <>
       <header className="dh-head">
         <h1>{member.display_name ? `Welcome, ${member.display_name}` : 'Welcome'}</h1>
-        <p className="muted"> {track === 'university' ? 'Preparing for' : 'Learning never ends'} {detail ? `: ${detail}` : ''}</p>
+        <p className="muted"> {track === 'university' ? 'Preparing for' : 'Preparing for Jamb'} {detail ? `: ${detail}` : ''}</p>
       </header>
 
       {subjects.length > 0 ? (
@@ -150,6 +148,14 @@ async function StudentView({ member, userId }) {
       <section className="dh-block">
         <span className="dh-label">Practice</span>
         <ul className="slist">
+          <li>
+            <Link href="/practice/custom" className="srow go">
+              <span className="t">
+                Custom practice
+                <small>Pick up to 4 subjects, how many questions, study or exam mode, and a timer</small>
+              </span>
+            </Link>
+          </li>
           <li>
             <Link href="/practice" className="srow go">
               <span className="t">

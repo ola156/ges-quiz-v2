@@ -3,11 +3,22 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { SCHOOLS, schoolName } from '../lib/schools';
 
+// active: false keeps the exam type on screen but locked, until it is ready to launch.
 const TRACKS = [
-  { id: 'jamb', title: 'JAMB', note: 'UTME practice and mock exams' },
-  { id: 'post_utme', title: 'Post-UTME', note: 'Screening for the school you applied to' },
-  { id: 'university', title: 'University', note: 'Course quizzes for your department' },
+  { id: 'jamb', title: 'JAMB', note: 'UTME practice and mock exams', active: true },
+  { id: 'post_utme', title: 'Post-UTME', note: 'Screening for the school you applied to', active: false },
+  { id: 'university', title: 'University', note: 'Course quizzes for your department', active: false },
 ];
+const isActive = (id) => TRACKS.some((t) => t.id === id && t.active);
+const LOCKED_STYLE = { opacity: 0.5, cursor: 'not-allowed' };
+
+function SoonTag() {
+  return (
+    <span style={{ marginLeft: 8, padding: '1px 8px', borderRadius: 99, background: 'rgba(107,114,128,0.18)', fontSize: '0.7rem', fontWeight: 600, verticalAlign: 'middle' }}>
+      Coming soon
+    </span>
+  );
+}
 const NEEDS_SCHOOL = ['post_utme', 'university'];
 const CLASS_LEVELS = ['100', '200', '300', '400', '500', '600'];
 
@@ -90,6 +101,7 @@ export default function Onboarding({ startRole, fullName, initial }) {
   }
 
   function pickTrack(id) {
+    if (!isActive(id)) return;
     setTrack(id);
     setError('');
     if (NEEDS_SCHOOL.includes(id)) setStage('details');
@@ -224,8 +236,14 @@ export default function Onboarding({ startRole, fullName, initial }) {
       <h1>What are you preparing for?</h1>
       <div className="stack tight">
         {TRACKS.map((t) => (
-          <button type="button" key={t.id} className={`pick ${track === t.id ? 'on' : ''}`} disabled={busy} onClick={() => pickTrack(t.id)}>
-            <strong>{t.title}</strong>
+          <button
+            type="button"
+            key={t.id}
+            className={`pick ${track === t.id ? 'on' : ''}`}
+            style={t.active ? undefined : LOCKED_STYLE}
+            disabled={busy || !t.active}
+            onClick={() => pickTrack(t.id)}>
+            <strong>{t.title}{!t.active && <SoonTag />}</strong>
             <span>{t.note}</span>
           </button>
         ))}

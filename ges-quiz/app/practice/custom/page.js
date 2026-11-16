@@ -21,8 +21,8 @@ export default async function CustomPractice({ searchParams }) {
     <div className="stack">
       <Link href="/practice" className="back">Back to practice</Link>
       <h1>Custom practice</h1>
-      <p className="muted small">Random questions from our question bank, set up your way.</p>
-      <PracticeRunner subjects={subjects} start={typeof sp?.subject === 'string' ? sp.subject : ''} userName={member.display_name || ''} />
+      <p className="muted small">Random questions from our question bank. Pick up to 4 subjects, like the real exam.</p>
+      <PracticeRunner subjects={subjects} start={typeof sp?.subject === 'string' ? sp.subject : ''} userName={member.display_name || ''} track={member.track} />
     </div>
   );
 }

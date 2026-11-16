@@ -1,8 +1,8 @@
 @import url('https://fonts.googleapis.com/css2?family=Arima:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,200..800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap');
 
 :root {
-  --font-body: 'Bricolage Grotesque', system-ui, sans-serif;
+  --font-body: 'Inter', system-ui, sans-serif;
   --font-heading: var(--font-body);
   --font-mono: 'Space Mono', monospace;
 
@@ -326,7 +326,7 @@ textarea { resize: vertical; }
   font-weight: 700;
   letter-spacing: -0.03em;
   line-height: 1;
-  color: #fff;
+  color: var(--blue-dark);
 }
 .creator { background: var(--tint); border-color: var(--tint-line); }
 .review.ok { border-left: 5px solid var(--green); }

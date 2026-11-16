@@ -1,12 +1,14 @@
-import { Arima, Space_Mono } from 'next/font/google';
+import { Bricolage_Grotesque, Space_Mono } from 'next/font/google';
 import { ClerkProvider } from '@clerk/nextjs';
 import './globals.css';
 import { BRAND } from '../lib/brand';
 import Shell from '../components/Shell';
 
-const arima = Arima({
+// Headings use Bricolage Grotesque. Body text stays Inter, which globals.css loads.
+const display = Bricolage_Grotesque({
   subsets: ['latin'],
-  variable: '--font-body',
+  display: 'swap',
+  variable: '--font-display',
 });
 const mono = Space_Mono({
   subsets: ['latin'],
@@ -22,6 +24,15 @@ export const metadata = {
 
 // Sets the saved light or dark choice before the page paints, so it never flashes the wrong colours.
 const THEME_BOOT = `try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}`;
+
+// Which text counts as a heading. Questions, buttons and normal text keep the body font.
+// The sign-in boxes are left out because Clerk sets its own font there.
+const HEADINGS = `
+body :is(h1, h2, h3, .card-h, .lp-title, .lp-h2, .lp2-h2, .dh-resume-title, .course-name, .lp-mark, .nf-brand, .qitem-title, .card.link strong, .lb-text strong, .presented-who strong):not(.cl-rootBox *, .cl-modalContent *, .cl-userButtonPopoverCard *) {
+  font-family: var(--font-display), var(--font-heading), system-ui, sans-serif;
+}
+body .nf-brand small { font-family: var(--font-heading), system-ui, sans-serif; }
+`;
 
 // The Clerk boxes are always white. Clerk picks its text colours from the page's light or dark setting,
 // so in dark mode it chose light text for a white box. Inside Clerk the page is told to be light,
@@ -53,7 +64,7 @@ const clerkLook = {
     colorInputBackground: '#ffffff',
     colorInputText: '#1f2937',
     borderRadius: '12px',
-    fontFamily: 'Arima, system-ui, sans-serif',
+    fontFamily: 'Inter, system-ui, sans-serif',
   },
   elements: { card: { boxShadow: '0 1px 2px rgba(17,24,39,.04), 0 4px 14px rgba(17,24,39,.06)' } },
 };
@@ -64,9 +75,9 @@ export default function RootLayout({ children }) {
       <html lang="en" suppressHydrationWarning>
         <head>
           <script dangerouslySetInnerHTML={{ __html: THEME_BOOT }} />
-          <style dangerouslySetInnerHTML={{ __html: CLERK_FIX }} />
+          <style dangerouslySetInnerHTML={{ __html: HEADINGS + CLERK_FIX }} />
         </head>
-        <body className={`${arima.variable} ${mono.variable}`}>
+        <body className={`${display.variable} ${mono.variable}`}>
           <Shell>{children}</Shell>
         </body>
       </html>

@@ -12,7 +12,7 @@ export default async function SiteHeader() {
         Instrict <span>Quizmate</span>
       </Link>
       <nav className="lp-nav" aria-label="Main">
-        <Link href="/browse" className="lp-hide-sm">Practice sets</Link>
+       
         {userId ? (
           <>
             <Link href="/dashboard">Dashboard</Link>

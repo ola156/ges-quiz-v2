@@ -8,7 +8,9 @@ import { subjectKey } from './jambsubjects';
 // A student's pool is the lesson quizzes in Study plus the public practice quizzes for their exam
 // (and school), matched by subject name, so "Chemistry" in both places makes one Chemistry pool.
 
-export const MAX_QUESTIONS = 100;
+export const MAX_QUESTIONS = 100; // per subject
+export const MAX_SUBJECTS = 4; // like JAMB: up to 4 subjects in one practice
+export const MAX_TOTAL = 200; // across all subjects
 const CHUNK = 100;
 const PAGE = 1000;
 

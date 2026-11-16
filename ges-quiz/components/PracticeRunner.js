@@ -4,7 +4,9 @@ import Link from 'next/link';
 import Rich from './Rich';
 
 const LETTERS = ['A', 'B', 'C', 'D', 'E'];
-const MAX = 100;
+const MAX = 100; // per subject
+const MAX_SUBJECTS = 4;
+const MAX_TOTAL = 200;
 const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 function shuffle(arr) {
@@ -33,6 +35,14 @@ const CSS = `
 .opt.sq .letter { color: var(--blue-dark); }
 .opt.sq.picked .letter { color: #fff; }
 .pr-img { max-width: 100%; max-height: 260px; border-radius: 10px; }
+.pr-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.pr-tab { font: inherit; font-size: 0.85rem; font-weight: 600; padding: 7px 14px; border-radius: 99px; cursor: pointer; border: 1.5px solid var(--surface-line); background: transparent; color: var(--ink); }
+.pr-tab.on { background: var(--blue); border-color: var(--blue); color: #fff; }
+.pr-sub { margin: 6px 0 -2px; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--on-dark-muted); }
+.pr-pill { justify-self: start; padding: 4px 12px; border-radius: 99px; background: var(--wash-strong); color: var(--ink); font-size: 0.8rem; font-weight: 700; }
+.pr-sum { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.pr-sum li { display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 12px; background: var(--card); color: var(--ink); border: 1px solid var(--line); }
+.pr-sum b { font-variant-numeric: tabular-nums; }
 `;
 
 async function post(body) {
@@ -42,25 +52,35 @@ async function post(body) {
   return data;
 }
 
-function Choice({ on, onPick, children }) {
+function Choice({ on, onPick, multi, off, children }) {
   return (
-    <div role="radio" aria-checked={on} tabIndex={0} className={`srow ${on ? 'sel' : ''}`} onClick={onPick} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && onPick()}>
+    <div
+      role={multi ? 'checkbox' : 'radio'}
+      aria-checked={on}
+      aria-disabled={off || undefined}
+      tabIndex={off ? -1 : 0}
+      className={`srow ${on ? 'sel' : ''}`}
+      style={off ? { opacity: 0.45, cursor: 'not-allowed' } : undefined}
+      onClick={() => !off && onPick()}
+      onKeyDown={(e) => !off && (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onPick())}
+    >
       <span className="dot" />
       <span className="t">{children}</span>
     </div>
   );
 }
 
-export default function PracticeRunner({ subjects, start, userName }) {
-  const first = subjects.find((s) => s.key === start) || subjects[0];
+export default function PracticeRunner({ subjects, start, userName, track }) {
+  const wanted0 = String(start || '').split(',').map((k) => k.trim()).filter((k) => subjects.some((s) => s.key === k)).slice(0, MAX_SUBJECTS);
   const [step, setStep] = useState('setup'); // setup | quiz | result
-  const [subject, setSubject] = useState(first?.key || '');
+  const [picked, setPicked] = useState(wanted0.length ? wanted0 : subjects[0] ? [subjects[0].key] : []);
+  const [find, setFind] = useState('');
   const [mode, setMode] = useState('study'); // study: answer after each question. exam: answers at the end.
   const [preset, setPreset] = useState('20');
   const [custom, setCustom] = useState('');
   const [timeSel, setTimeSel] = useState('none');
   const [customTime, setCustomTime] = useState('');
-  const [run, setRun] = useState(null); // { token, subject, questions, key, opts }
+  const [run, setRun] = useState(null); // { token, subjects, questions, key, opts }
   const [qi, setQi] = useState(0);
   const [answers, setAnswers] = useState({});
   const [checked, setChecked] = useState({});
@@ -86,21 +106,27 @@ export default function PracticeRunner({ subjects, start, userName }) {
   }, []);
   keyRef.current = null;
 
-  const sel = subjects.find((s) => s.key === subject);
-  const cap = Math.min(MAX, sel?.count || 0);
   const top = () => window.scrollTo({ top: 0 });
+  const atMax = picked.length >= MAX_SUBJECTS;
+  const toggle = (key) => {
+    setError('');
+    setPicked((p) => (p.includes(key) ? p.filter((k) => k !== key) : p.length >= MAX_SUBJECTS ? p : [...p, key]));
+  };
 
-  const presets = [10, 20, 40, 60].filter((n) => n < cap);
-  const wanted = preset === 'custom' ? Math.round(Number(custom)) : preset === 'all' ? cap : Number(preset);
-  const count = Math.min(cap, wanted);
+  const presets = [10, 20, 40, 60];
+  const perSubject = preset === 'custom' ? Math.round(Number(custom)) : Number(preset);
+  const totalAsk = (perSubject || 0) * picked.length;
+  const nameOf = (key) => subjects.find((s) => s.key === key)?.name || key;
+  const shown = find.trim() ? subjects.filter((s) => s.name.toLowerCase().includes(find.trim().toLowerCase()) || picked.includes(s.key)) : subjects;
 
   async function begin() {
     setError('');
-    if (!sel) return setError('Pick a subject.');
-    if (!(wanted >= 1)) return setError(`Type a number of questions from 1 to ${cap}.`);
+    if (!picked.length) return setError('Pick at least one subject.');
+    if (!(perSubject >= 1 && perSubject <= MAX)) return setError(`Type a number of questions from 1 to ${MAX}.`);
+    if (totalAsk > MAX_TOTAL) return setError(`That is ${totalAsk} questions. The most in one go is ${MAX_TOTAL}, so choose fewer per subject.`);
     let minutes = 0;
     if (mode === 'exam') {
-      if (timeSel === 'auto') minutes = Math.max(1, count);
+      if (timeSel === 'auto') minutes = Math.max(1, totalAsk);
       else if (timeSel === 'custom') {
         minutes = Math.round(Number(customTime));
         if (!(minutes >= 1 && minutes <= 300)) return setError('Type a time between 1 and 300 minutes.');
@@ -108,7 +134,7 @@ export default function PracticeRunner({ subjects, start, userName }) {
     }
     setBusy(true);
     try {
-      const r = await post({ action: 'start', subject, count, mode });
+      const r = await post({ action: 'start', subjects: picked, count: perSubject, mode });
       const opts = Object.fromEntries(r.questions.map((q) => [q.i, shuffle(q.o.map((_, k) => k))]));
       setRun({ ...r, opts });
       setQi(0);
@@ -116,9 +142,10 @@ export default function PracticeRunner({ subjects, start, userName }) {
       setChecked({});
       setResult(null);
       sending.current = false;
-      if (minutes > 0) {
-        deadline.current = Date.now() + minutes * 60000;
-        setLeft(minutes * 60);
+      const mins = minutes > 0 ? Math.max(1, Math.round((minutes * r.questions.length) / Math.max(1, totalAsk))) : 0;
+      if (mins > 0) {
+        deadline.current = Date.now() + mins * 60000;
+        setLeft(mins * 60);
       } else {
         deadline.current = 0;
         setLeft(null);
@@ -157,7 +184,11 @@ export default function PracticeRunner({ subjects, start, userName }) {
     if (mode === 'study' && r.key) {
       const review = r.questions.map((q) => ({ i: q.i, correct: r.key[q.i].a, chosen: sent[q.i], why: r.key[q.i].why }));
       const score = review.filter((x) => x.chosen === x.correct).length;
-      setResult({ score, total: review.length, review, subject: r.subject, name: userName });
+      const bySubject = r.subjects.map((s, si) => {
+        const mine = r.questions.filter((q) => q.g === si);
+        return { key: s.key, name: s.name, total: mine.length, score: mine.filter((q) => review[q.i].chosen === review[q.i].correct).length };
+      });
+      setResult({ score, total: review.length, review, bySubject, subject: r.subjects.map((s) => s.name).join(', '), name: userName });
       setStep('result');
       top();
       post({ action: 'submit', token: r.token, answers: sent }).catch(() => setError('Your score could not be saved. Check your connection.'));
@@ -175,6 +206,14 @@ export default function PracticeRunner({ subjects, start, userName }) {
     } finally {
       setBusy(false);
     }
+  }
+
+  function handIn() {
+    const r = runRef.current;
+    if (!r) return;
+    const open = r.questions.filter((q) => !Number.isInteger(answersRef.current[q.i])).length;
+    const msg = open ? `You have ${open} unanswered question${open === 1 ? '' : 's'}. Hand in now?` : 'Hand in your practice now?';
+    if (window.confirm(msg)) submit();
   }
 
   function advance() {
@@ -198,6 +237,8 @@ export default function PracticeRunner({ subjects, start, userName }) {
     return () => clearInterval(t);
   }, [step]);
 
+  const board = `/practice/leaderboard?subject=${encodeURIComponent(picked[0] || '')}`;
+
   // ---- setup ----
   if (step === 'setup') {
     if (!subjects.length) {
@@ -205,43 +246,56 @@ export default function PracticeRunner({ subjects, start, userName }) {
     }
     return (
       <section className="stack">
-        <p className="sgroup">Subject</p>
-        <div className="slist" role="radiogroup" aria-label="Subject">
-          {subjects.map((s) => (
-            <Choice key={s.key} on={subject === s.key} onPick={() => { setSubject(s.key); setError(''); }}>
-              <Rich text={s.name} /><small>{s.count} question{s.count === 1 ? '' : 's'} available</small>
-            </Choice>
-          ))}
+        <style>{CSS}</style>
+        <div className="row between">
+          <p className="sgroup" style={{ margin: 0 }}>1. Subjects</p>
+          <span className="pr-pill">{picked.length} of {MAX_SUBJECTS} picked</span>
         </div>
+        <p className="muted small" style={{ marginTop: -8 }}>Pick up to {MAX_SUBJECTS} subjects, the way you would for the real exam.</p>
+        {subjects.length > 8 && (
+          <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search subjects" aria-label="Search subjects" />
+        )}
+        <div className="slist" role="group" aria-label="Subjects">
+          {shown.map((s) => {
+            const on = picked.includes(s.key);
+            return (
+              <Choice key={s.key} multi on={on} off={!on && atMax} onPick={() => toggle(s.key)}>
+                <Rich text={s.name} /><small>{s.count} question{s.count === 1 ? '' : 's'} available</small>
+              </Choice>
+            );
+          })}
+          {!shown.length && <p className="muted small" style={{ padding: 12 }}>No subject matches that search.</p>}
+        </div>
+        {atMax && <p className="sbar-note">You have picked {MAX_SUBJECTS}. Untick one to choose another.</p>}
 
-        <p className="sgroup">Mode</p>
+        <p className="sgroup">2. Mode</p>
         <div className="slist" role="radiogroup" aria-label="Mode">
           <Choice on={mode === 'study'} onPick={() => setMode('study')}>Study mode<small>See the right answer and why after each question.</small></Choice>
           <Choice on={mode === 'exam'} onPick={() => setMode('exam')}>Exam mode<small>Answer everything first. Corrections come at the end.</small></Choice>
         </div>
 
-        <p className="sgroup">Number of questions</p>
+        <p className="sgroup">3. Questions {picked.length > 1 ? 'per subject' : ''}</p>
         <div className="slist" role="radiogroup" aria-label="Number of questions">
           {presets.map((n) => <Choice key={n} on={preset === String(n)} onPick={() => setPreset(String(n))}>{n}</Choice>)}
-          <Choice on={preset === 'all'} onPick={() => setPreset('all')}>{cap < (sel?.count || 0) ? `${cap} (the most in one go)` : `All ${cap}`}</Choice>
           <Choice on={preset === 'custom'} onPick={() => setPreset('custom')}>Choose my own</Choice>
         </div>
         {preset === 'custom' && (
-          <label>How many (1 to {cap})
-            <input type="number" inputMode="numeric" min="1" max={cap} value={custom} onChange={(e) => setCustom(e.target.value)} style={{ maxWidth: 160 }} autoFocus />
+          <label>How many (1 to {MAX}){picked.length > 1 ? ' for each subject' : ''}
+            <input type="number" inputMode="numeric" min="1" max={MAX} value={custom} onChange={(e) => setCustom(e.target.value)} style={{ maxWidth: 160 }} autoFocus />
           </label>
         )}
+        {totalAsk > 0 && picked.length > 1 && <p className="sbar-note">{picked.length} subjects x {perSubject} = up to {totalAsk} questions. A subject with fewer questions gives what it has.</p>}
 
         {mode === 'exam' && (
           <>
-            <p className="sgroup">Timer</p>
+            <p className="sgroup">4. Timer</p>
             <div className="slist" role="radiogroup" aria-label="Timer">
               <Choice on={timeSel === 'none'} onPick={() => setTimeSel('none')}>No timer</Choice>
-              <Choice on={timeSel === 'auto'} onPick={() => setTimeSel('auto')}>1 minute per question<small>{count >= 1 ? `${count} minute${count === 1 ? '' : 's'} for ${count} question${count === 1 ? '' : 's'}` : ''}</small></Choice>
+              <Choice on={timeSel === 'auto'} onPick={() => setTimeSel('auto')}>1 minute per question<small>{totalAsk >= 1 ? `About ${totalAsk} minute${totalAsk === 1 ? '' : 's'} for ${totalAsk} question${totalAsk === 1 ? '' : 's'}` : ''}</small></Choice>
               <Choice on={timeSel === 'custom'} onPick={() => setTimeSel('custom')}>Choose my own</Choice>
             </div>
             {timeSel === 'custom' && (
-              <label>Minutes
+              <label>Minutes for the whole practice
                 <input type="number" inputMode="numeric" min="1" max="300" value={customTime} onChange={(e) => setCustomTime(e.target.value)} style={{ maxWidth: 160 }} />
               </label>
             )}
@@ -251,8 +305,8 @@ export default function PracticeRunner({ subjects, start, userName }) {
 
         <p className="sbar-note">Every practice counts on the leaderboard, whatever the number of questions.</p>
         {error && <p className="error">{error}</p>}
-        <button type="button" className="btn" disabled={busy} onClick={begin}>{busy ? 'Getting your questions...' : 'Start practice'}</button>
-        <Link href={`/practice/leaderboard?subject=${encodeURIComponent(subject)}`} className="slink" style={{ justifySelf: 'start' }}>See the leaderboard</Link>
+        <button type="button" className="btn" disabled={busy || !picked.length} onClick={begin}>{busy ? 'Getting your questions...' : picked.length > 1 ? `Start ${picked.length} subjects` : 'Start practice'}</button>
+        <Link href={board} className="slink" style={{ justifySelf: 'start' }}>See the leaderboard</Link>
       </section>
     );
   }
@@ -262,8 +316,10 @@ export default function PracticeRunner({ subjects, start, userName }) {
   // ---- result ----
   if (step === 'result' && result) {
     const pct = Math.round((result.score / result.total) * 100);
+    const many = result.bySubject?.length > 1;
+    const jamb = many && track === 'jamb' ? result.bySubject.reduce((n, s) => n + (s.total ? Math.round((s.score / s.total) * 100) : 0), 0) : null;
     const wrong = result.review.filter((r) => r.chosen !== r.correct);
-    const text = `I scored ${result.score}/${result.total} (${pct}%) in ${result.subject} practice on Instrict Quizmate. Can you beat me? Try it free: ${typeof window !== 'undefined' ? window.location.origin : ''}`;
+    const text = `I scored ${result.score}/${result.total} (${pct}%) in ${result.subject} practice on Instrict Quizmate. Can you beat me? Try it: ${typeof window !== 'undefined' ? window.location.origin : ''}`;
     const shareImage = async () => {
       setSharing(true);
       try {
@@ -287,13 +343,21 @@ export default function PracticeRunner({ subjects, start, userName }) {
         <div className="score">
           <span className="big">{result.score}/{result.total}</span>
           <span className="muted">{pct}%{result.name ? ` as ${result.name}` : ''}</span>
+          {jamb !== null && <span className="muted">JAMB-style score: {jamb} out of {result.bySubject.length * 100}</span>}
         </div>
+        {many && (
+          <ul className="pr-sum">
+            {result.bySubject.map((s) => (
+              <li key={s.key}><span><Rich text={s.name} /></span><b>{s.score}/{s.total} ({s.total ? Math.round((s.score / s.total) * 100) : 0}%)</b></li>
+            ))}
+          </ul>
+        )}
         <button type="button" className="btn" disabled={sharing} onClick={shareImage}>{sharing ? 'Making your card...' : 'Share my score'}</button>
         <a className="btn wa" target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(text)}`}>Challenge friends on WhatsApp</a>
         {error && <p className="error">{error}</p>}
         <div className="slist">
           <div className="srow go" role="button" tabIndex={0} onClick={() => { setStep('setup'); top(); }} onKeyDown={(e) => e.key === 'Enter' && setStep('setup')}><span className="t">Practise again</span></div>
-          <Link href={`/practice/leaderboard?subject=${encodeURIComponent(subject)}`} className="srow go"><span className="t">See the leaderboard</span></Link>
+          <Link href={board} className="srow go"><span className="t">See the leaderboard</span></Link>
         </div>
 
         {wrong.length > 0 && <h2>What to review</h2>}
@@ -301,6 +365,7 @@ export default function PracticeRunner({ subjects, start, userName }) {
           const q = byI[r.i];
           return (
             <div key={r.i} className="card review bad stack tight">
+              {many && <p className="small muted"><Rich text={run.subjects[q.g]?.name || ''} /></p>}
               <p className="qtext"><Rich text={q.q} /></p>
               <p>Correct answer: <strong><Rich text={q.o[r.correct]} /></strong></p>
               {r.chosen !== null ? <p className="muted">You picked: <Rich text={q.o[r.chosen]} /></p> : <p className="muted">Not answered.</p>}
@@ -321,6 +386,10 @@ export default function PracticeRunner({ subjects, start, userName }) {
   const exam = mode === 'exam';
   const last = qi === asked - 1;
   const canGo = exam ? true : Boolean(done);
+  const many = run.subjects.length > 1;
+  const sub = run.subjects[q.g];
+  const firstOf = (si) => run.questions.findIndex((x) => x.g === si);
+  const localNo = qi - firstOf(q.g) + 1;
   keyRef.current = (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
     const k = String(e.key).toLowerCase();
@@ -334,23 +403,30 @@ export default function PracticeRunner({ subjects, start, userName }) {
     <section className="stack">
       <style>{CSS}</style>
       <div className="row between">
-        <p className="meta">{run.subject}: question {qi + 1} of {asked}</p>
+        <p className="meta">{many ? `${sub.name}: question ${localNo} of ${sub.count}` : `${sub.name}: question ${qi + 1} of ${asked}`}</p>
         {left !== null ? <span className={`timer ${left <= 60 ? 'low' : ''}`} role="timer">{clock(left)}</span> : <span className="muted small">{exam ? 'Exam mode' : 'Study mode'}</span>}
       </div>
+      {many && (
+        <div className="pr-tabs" role="tablist" aria-label="Subjects">
+          {run.subjects.map((s, si) => (
+            <button key={s.key} type="button" role="tab" aria-selected={si === q.g} className={`pr-tab ${si === q.g ? 'on' : ''}`} onClick={() => setQi(firstOf(si))}>{s.name}</button>
+          ))}
+        </div>
+      )}
       <h2 className="qtext"><Rich text={q.q} /></h2>
       {q.img && <img className="pr-img" src={q.img} alt="" />}
       <div className="stack tight">
         {run.opts[n].map((orig, pos) => {
           const isRight = !exam && done && done.answer === orig;
           const isWrong = !exam && done && answers[n] === orig && !done.correct;
-          const picked = exam && answers[n] === orig;
+          const isPicked = exam && answers[n] === orig;
           return (
             <button
               key={orig}
               type="button"
-              className={`opt sq ${picked ? 'picked' : ''}`}
+              className={`opt sq ${isPicked ? 'picked' : ''}`}
               onClick={() => pick(n, orig)}
-              aria-pressed={picked || undefined}
+              aria-pressed={isPicked || undefined}
               style={isRight ? { borderColor: 'var(--ok)', background: 'rgba(52, 211, 153, 0.18)', cursor: 'default' } : isWrong ? { borderColor: 'var(--bad)', background: 'rgba(248, 113, 113, 0.18)', cursor: 'default' } : !exam && done ? { cursor: 'default' } : undefined}
             >
               <span className="letter">{LETTERS[pos]}</span>
@@ -370,26 +446,35 @@ export default function PracticeRunner({ subjects, start, userName }) {
       <button type="button" className="btn" disabled={!canGo || busy} onClick={advance}>
         {busy ? 'Please wait...' : last ? 'See my score' : 'Next question'}
       </button>
-      {exam && <button type="button" className="slink" style={{ justifySelf: 'start' }} disabled={qi === 0} onClick={() => setQi(qi - 1)}>Previous</button>}
-
-      <div className="sq-nums" role="group" aria-label="Question numbers">
-        {run.questions.map((x, idx) => {
-          const c = checked[x.i];
-          const has = Number.isInteger(answers[x.i]);
-          const state = exam ? (has ? 'pick' : '') : c ? (c.correct ? 'done' : 'no') : '';
-          const clickable = exam || Boolean(c);
-          return (
-            <button
-              key={x.i}
-              type="button"
-              className={`sq-n ${state} ${idx === qi ? 'cur' : ''} ${clickable ? 'go' : ''}`}
-              onClick={() => clickable && setQi(idx)}
-              aria-label={`Question ${idx + 1}`}
-              aria-current={idx === qi ? 'step' : undefined}
-            >{idx + 1}</button>
-          );
-        })}
+      <div className="row between">
+        {exam ? <button type="button" className="slink" disabled={qi === 0} onClick={() => setQi(qi - 1)}>Previous</button> : <span />}
+        {!last && <button type="button" className="slink" disabled={busy} onClick={handIn}>Hand in now</button>}
       </div>
+
+      {run.subjects.map((s, si) => (
+        <div key={s.key} className="stack tight">
+          {many && <p className="pr-sub">{s.name}</p>}
+          <div className="sq-nums" role="group" aria-label={`${s.name} question numbers`}>
+            {run.questions.filter((x) => x.g === si).map((x, k) => {
+              const c = checked[x.i];
+              const has = Number.isInteger(answers[x.i]);
+              const state = exam ? (has ? 'pick' : '') : c ? (c.correct ? 'done' : 'no') : '';
+              const clickable = exam || Boolean(c);
+              const idx = run.questions.indexOf(x);
+              return (
+                <button
+                  key={x.i}
+                  type="button"
+                  className={`sq-n ${state} ${idx === qi ? 'cur' : ''} ${clickable ? 'go' : ''}`}
+                  onClick={() => clickable && setQi(idx)}
+                  aria-label={`${s.name} question ${k + 1}`}
+                  aria-current={idx === qi ? 'step' : undefined}
+                >{k + 1}</button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
       <div className="sq-key"><span><i className="d" />{exam ? 'Answered' : 'Done'}</span><span><i className="c" />Now</span><span><i />To do</span></div>
     </section>
   );

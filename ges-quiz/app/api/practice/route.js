@@ -3,13 +3,13 @@ import { auth } from '@clerk/nextjs/server';
 import { db } from '../../../lib/supabase';
 import { sameOrigin } from '../../../lib/guard';
 import { getMember } from '../../../lib/member';
-import { loadQuestions, makeToken, pickQuestions, readToken, MAX_QUESTIONS } from '../../../lib/practice';
+import { loadQuestions, makeToken, pickQuestions, readToken, MAX_QUESTIONS, MAX_SUBJECTS, MAX_TOTAL } from '../../../lib/practice';
 
 const bad = (msg, status = 400) => NextResponse.json({ error: msg }, { status });
 
-// Custom practice for a signed-in student.
-//   start  : pick random questions for a subject and hand back a signed token
-//   submit : mark the answers on the server and save the score for the leaderboard
+// Custom practice for a signed-in student, with up to 4 subjects at once.
+//   start  : pick random questions for each subject and hand back a signed token
+//   submit : mark the answers on the server and save one score per subject for the leaderboards
 export async function POST(req) {
   const { userId } = await auth();
   if (!userId) return bad('Please sign in again.', 401);
@@ -22,21 +22,28 @@ export async function POST(req) {
     if (!member) return bad('Finish setting up your account first.', 403);
     const count = Math.round(Number(body.count));
     const mode = body.mode === 'exam' ? 'exam' : 'study';
-    if (!Number.isFinite(count) || count < 1 || count > MAX_QUESTIONS) return bad(`Choose between 1 and ${MAX_QUESTIONS} questions.`);
-    const key = String(body.subject || '').slice(0, 120);
+    const keys = [...new Set((Array.isArray(body.subjects) ? body.subjects : [body.subject]).map((k) => String(k || '').slice(0, 120)).filter(Boolean))];
+    if (!keys.length || keys.length > MAX_SUBJECTS) return bad(`Pick between 1 and ${MAX_SUBJECTS} subjects.`);
+    if (!Number.isFinite(count) || count < 1 || count > MAX_QUESTIONS) return bad(`Choose between 1 and ${MAX_QUESTIONS} questions per subject.`);
+    if (count * keys.length > MAX_TOTAL) return bad(`That is more than ${MAX_TOTAL} questions in one go. Choose fewer per subject.`);
 
-    const picked = await pickQuestions(member.track, member.school, key, count);
-    if (!picked || !picked.questions.length) return bad('That subject has no questions yet.', 404);
-    const qs = picked.questions;
+    const picks = await Promise.all(keys.map((k) => pickQuestions(member.track, member.school, k, count)));
+    if (picks.some((p) => !p || !p.questions.length)) return bad('One of those subjects has no questions yet.', 404);
+
+    // Questions stay grouped by subject, in the order the student chose them, like the real exam.
+    const qs = [];
+    const g = [];
+    picks.forEach((p, si) => p.questions.forEach((q) => { qs.push(q); g.push(si); }));
+    const subjects = picks.map((p, si) => ({ key: p.subject.key, name: p.subject.name, count: g.filter((x) => x === si).length }));
 
     const token = makeToken({
-      u: userId, t: member.track, k: picked.subject.key, n: picked.subject.name, m: mode,
-      r: qs.map((q) => q.ref), a: qs.map((q) => q.a),
+      u: userId, t: member.track, m: mode, s: subjects.map((x) => ({ k: x.key, n: x.name })),
+      r: qs.map((q) => q.ref), a: qs.map((q) => q.a), g,
     });
     return NextResponse.json({
       token,
-      subject: picked.subject.name,
-      questions: qs.map((q, i) => ({ i, q: q.q, o: q.o, img: q.img })),
+      subjects,
+      questions: qs.map((q, i) => ({ i, g: g[i], q: q.q, o: q.o, img: q.img })),
       // Study mode shows each answer at once, so it gets the key now. Exam mode only gets it after hand-in.
       key: mode === 'study' ? qs.map((q) => ({ a: q.a, why: q.why })) : undefined,
     });
@@ -62,16 +69,28 @@ export async function POST(req) {
       i, correct, chosen: picks[i], why: picks[i] === correct ? '' : whyByRef.get(tok.r[i]) || '',
     }));
 
+    // One result per subject. With several subjects the score is also given the JAMB way: each subject out of 100.
+    const bySubject = tok.s.map((sub, si) => {
+      const idx = tok.a.map((_, i) => i).filter((i) => tok.g[i] === si);
+      const right = idx.filter((i) => picks[i] === tok.a[i]).length;
+      const done = idx.filter((i) => picks[i] !== null).length;
+      return { key: sub.k, name: sub.n, score: right, total: idx.length, answered: done };
+    });
+
     let saved = false;
-    if (answered > 0) {
-      // The token id is the row id, so handing the same practice in twice saves it once.
-      const { error } = await db().from('practice_attempts').insert({
-        id: tok.id, clerk_id: userId, track: tok.t, subject: tok.k, subject_name: tok.n, mode: tok.m, total, correct: score,
-      });
+    const rows = bySubject.filter((x) => x.answered > 0 && x.total > 0).map((x) => ({
+      // The token id plus the subject is the row id, so handing the same practice in twice saves it once.
+      id: `${tok.id}:${x.key}`, clerk_id: userId, track: tok.t, subject: x.key, subject_name: x.name, mode: tok.m, total: x.total, correct: x.score,
+    }));
+    if (rows.length) {
+      const { error } = await db().from('practice_attempts').insert(rows);
       saved = !error;
     }
     const member = await getMember(userId);
-    return NextResponse.json({ score, total, answered, review, saved, subject: tok.n, name: member?.display_name || '' });
+    return NextResponse.json({
+      score, total, answered, review, bySubject, saved,
+      subject: tok.s.map((x) => x.n).join(', '), name: member?.display_name || '',
+    });
   }
 
   return bad('Bad request');

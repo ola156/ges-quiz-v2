@@ -17,6 +17,7 @@ const CSS = `
 .pl-row .t { flex: 1; min-width: 0; font-weight: 600; color: var(--head); overflow-wrap: anywhere; }
 .pl-row .t small { display: block; margin-top: 2px; font-weight: 400; font-size: 0.85rem; color: var(--on-dark-muted); }
 .pl-row::after { content: '\\203A'; font-size: 1.5rem; line-height: 1; color: var(--on-dark-muted); }
+.pl-quizzes { margin: 6px 0 -6px; font-size: 1.05rem; }
 .pl-code summary { cursor: pointer; font-weight: 600; color: var(--link); }
 `;
 
@@ -46,19 +47,15 @@ export default function PracticeList({ items, label, signedIn, track, custom }) 
       {label && <p className="muted small">Public quizzes for {label}.</p>}
 
       {custom && (
-        <ul className="slist">
-          <li>
-            <Link href="/practice/custom" className="srow go">
-              <span className="t">Custom practice<small>Random questions. Pick the subject, how many, study or exam mode, and a timer.</small></span>
-            </Link>
-          </li>
-          <li>
-            <Link href="/practice/leaderboard" className="srow go">
-              <span className="t">Leaderboard<small>See who is practising the most</small></span>
-            </Link>
-          </li>
-        </ul>
+        <section className="card stack tight">
+          <h2 className="card-h">Build your own practice</h2>
+          <p className="muted small">Pick up to 4 subjects, how many questions, study or exam mode, and a timer. The questions are random, like the real exam.</p>
+          <Link href="/practice/custom" className="btn">Start custom practice</Link>
+          <Link href="/practice/leaderboard" className="text-link">See the leaderboard</Link>
+        </section>
       )}
+
+      {custom && <h2 className="pl-quizzes">Or open a ready-made quiz</h2>}
 
       <div className="pl-search">
         <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by course, title or topic" aria-label="Search practice sets" />
