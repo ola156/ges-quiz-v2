@@ -6,6 +6,7 @@ import Rich from '../../components/Rich';
 import AdminStudy from '../../components/AdminStudy';
 import AdminStudents from '../../components/AdminStudents';
 import AdminReaders from '../../components/AdminReaders';
+import AdminAttempts from '../../components/AdminAttempts';
 import NavFrame from '../../components/NavFrame';
 import ThemeToggle from '../../components/ThemeToggle';
 import { SCHOOLS } from '../../lib/schools';
@@ -58,11 +59,12 @@ export default function Admin() {
   const { signOut } = useClerk();
   const [pw, setPw] = useState('');
   const [authed, setAuthed] = useState(false);
-  const [view, setView] = useState('overview'); // overview | add | manage | newcollection | collections | newlesson | study | readers | students | tutors
+  const [view, setView] = useState('overview'); // overview | add | manage | attempts | students | newlesson | study | readers | tutors
   const [quizzes, setQuizzes] = useState([]);
   const [creators, setCreators] = useState([]);
   const [tutors, setTutors] = useState([]);
   const [collections, setCollections] = useState([]);
+  const [stud, setStud] = useState(null); // { total, counts, students } for the first page
   const [form, setForm] = useState(EMPTY);
   const [kind, setKind] = useState('public'); // public | private
   const [creatorId, setCreatorId] = useState('');
@@ -145,7 +147,13 @@ export default function Admin() {
     loadCreators(password);
     loadCollections(password);
     loadTutors(password);
+    loadStudentsSummary(password);
     return true;
+  }
+
+  async function loadStudentsSummary(password = pw) {
+    const res = await fetch('/api/admin/students?summary=1', { headers: { 'x-admin-password': password } });
+    if (res.ok) setStud(await res.json());
   }
 
   async function loadTutors(password = pw) {
@@ -240,51 +248,6 @@ export default function Admin() {
     loadCreators();
   }
 
-  async function createCollection() {
-    setColMsg('');
-    setColDone(null);
-    const res = await fetch('/api/admin/collections', { method: 'POST', headers, body: JSON.stringify(colForm) });
-    const data = await res.json();
-    if (!res.ok) return setColMsg(data.error || 'Could not create');
-    setColDone(data.collection);
-    setColForm(EMPTY_COL);
-    setCollectionId(data.collection.id);
-    loadCollections();
-  }
-
-  function startEdit(c) {
-    setEditId(c.id);
-    setColMsg('');
-    setEditForm({ code: c.code, title: c.title, description: c.description || '', creatorId: c.creator_id || '' });
-  }
-
-  async function saveEdit() {
-    setColMsg('');
-    const res = await fetch('/api/admin/collections', {
-      method: 'PATCH', headers,
-      body: JSON.stringify({ id: editId, code: editForm.code, title: editForm.title, description: editForm.description, creator_id: editForm.creatorId }),
-    });
-    const data = await res.json();
-    if (!res.ok) return setColMsg(data.error || 'Could not save');
-    setEditId(null);
-    flash('Saved');
-    loadCollections();
-    load();
-  }
-
-  async function toggleCollection(c) {
-    await fetch('/api/admin/collections', { method: 'PATCH', headers, body: JSON.stringify({ id: c.id, published: !c.published }) });
-    loadCollections();
-  }
-
-  async function removeCollection(c) {
-    if (!confirm(`Delete the collection "${c.title}"? Its sets stay as separate private sets, each with its own code. Its combined leaderboard goes away.`)) return;
-    await fetch('/api/admin/collections', { method: 'DELETE', headers, body: JSON.stringify({ id: c.id }) });
-    if (collectionId === c.id) setCollectionId('');
-    loadCollections();
-    load();
-  }
-
   async function publish() {
     setBusy(true); setMsg(''); setDone(null);
     const res = await fetch('/api/admin/quizzes', {
@@ -328,22 +291,6 @@ export default function Admin() {
     load();
   }
 
-  async function moveQuiz(q) {
-    const v = prompt('Type the code word of the collection to move this set into. Leave empty to take it out of its collection.', q.collections?.code || '');
-    if (v === null) return;
-    const code = v.trim().toLowerCase();
-    let id = null;
-    if (code) {
-      const c = collections.find((x) => x.code === code);
-      if (!c) return alert('No collection has that code word.');
-      id = c.id;
-    }
-    const res = await fetch('/api/admin/quizzes', { method: 'PATCH', headers, body: JSON.stringify({ id: q.id, collection_id: id }) });
-    const data = await res.json();
-    if (!res.ok) return alert(data.error || 'Could not move it');
-    load();
-  }
-
   async function copyTop(q) {
     const res = await fetch(`/api/admin/weekly?course=${encodeURIComponent(q.course)}`, { headers: { 'x-admin-password': pw } });
     const data = await res.json();
@@ -370,7 +317,6 @@ export default function Admin() {
   const chosenCreator = creators.find((c) => c.id === creatorId);
   const chosenCollection = collections.find((c) => c.id === collectionId);
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
-  const canCreateCollection = colForm.code.replace(/-/g, '').length >= 3 && colForm.title.trim();
 
   // The "add a new creator" form is used both in the quiz form and in the collection form.
   const creatorFold = !SHOW_CREATORS ? null : (
@@ -466,7 +412,6 @@ export default function Admin() {
             <div className="more-menu">
               <button className="btn sm ghost" onClick={() => setTime(q)}>Set time</button>
               <button className="btn sm ghost" onClick={() => toggleCalc(q)}>{q.allow_calculator ? 'Turn calculator off' : 'Turn calculator on'}</button>
-              {priv && <button className="btn sm ghost" onClick={() => moveQuiz(q)}>Move to collection</button>}
               {q.course && !priv && <button className="btn sm ghost" onClick={() => copyTop(q)}>Copy top 10 post</button>}
               <button className="btn sm danger" onClick={() => remove(q)}>Delete</button>
             </div>
@@ -517,89 +462,15 @@ export default function Admin() {
     );
   }
 
-  function renderCollection(c) {
-    const link = `${origin}/c/${c.code}`;
-    const attempts = c.quizzes.reduce((n, q) => n + q.submissionCount, 0);
-    const editing = editId === c.id;
-    return (
-      <div key={c.id} className={`card qitem ${c.published ? '' : 'off'}`}>
-        <div className="qitem-top">
-          <strong className="qitem-title">{c.title}</strong>
-          <span className="badge private">COLLECTION</span>
-        </div>
-        <div className="chips">
-          <span className="chip">{c.quizzes.length} {c.quizzes.length === 1 ? 'set' : 'sets'}</span>
-          <span className="chip">{attempts} attempts</span>
-          {c.creators?.name && <span className="chip">{c.creators.name}</span>}
-          {!c.published && <span className="chip off">Hidden</span>}
-        </div>
-        <button type="button" className="code-pill" onClick={() => copy(c.code, 'Code copied')} title="Tap to copy the code word">
-          <span>Code</span><strong>{c.code}</strong>
-        </button>
-        {c.quizzes.length > 0 ? (
-          <div className="stack tight">
-            {c.quizzes.map((q, n) => (
-              <p key={q.id} className="hint">
-                {n + 1}. {q.title}, {q.questionCount} questions, {q.submissionCount} attempts{q.published ? '' : ', hidden'}
-              </p>
-            ))}
-          </div>
-        ) : (
-          <p className="hint">No sets yet. Go to Add a quiz, choose Private set, and pick this collection.</p>
-        )}
-        <div className="row actions">
-          <a className="btn sm" href={`/c/${c.code}`} target="_blank" rel="noreferrer">Open</a>
-          <button className="btn sm ghost" onClick={() => copy(link, 'Link copied')}>Copy link</button>
-          <button className="btn sm ghost" onClick={() => toggleCollection(c)}>{c.published ? 'Hide' : 'Show'}</button>
-          <details className="more">
-            <summary className="btn sm ghost">More</summary>
-            <div className="more-menu">
-              <button className="btn sm ghost" onClick={() => startEdit(c)}>Edit</button>
-              <button className="btn sm danger" onClick={() => removeCollection(c)}>Delete</button>
-            </div>
-          </details>
-        </div>
-
-        {editing && (
-          <div className="subcard stack tight">
-            <label>Code word
-              <input value={editForm.code} maxLength={30} onChange={(e) => setEditForm({ ...editForm, code: typeCode(e.target.value) })} />
-              <span className="hint">Changing this breaks links you already shared.</span>
-            </label>
-            <label>Title
-              <input value={editForm.title} onChange={(e) => setEditForm({ ...editForm, title: e.target.value })} />
-            </label>
-            <label>Description <span className="opt-tag">optional</span>
-              <input value={editForm.description} onChange={(e) => setEditForm({ ...editForm, description: e.target.value })} />
-            </label>
-            {SHOW_CREATORS && (
-            <label>Creator card <span className="opt-tag">optional</span>
-              <select value={editForm.creatorId} onChange={(e) => setEditForm({ ...editForm, creatorId: e.target.value })}>
-                <option value="">No creator card</option>
-                {creators.map((x) => <option key={x.id} value={x.id}>{x.name}{x.post ? `, ${x.post}` : ''}</option>)}
-              </select>
-            </label>
-            )}
-            {colMsg && <p className="error small">{colMsg}</p>}
-            <div className="row">
-              <button type="button" className="btn sm" onClick={saveEdit}>Save changes</button>
-              <button type="button" className="btn sm ghost" onClick={() => setEditId(null)}>Cancel</button>
-            </div>
-          </div>
-        )}
-      </div>
-    );
-  }
-
   const waiting = tutors.filter((t) => !t.active);
   const NAV = [
     { id: 'overview', label: 'Dashboard', icon: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z' },
     { id: 'add', label: 'Add a quiz', icon: 'M12 5v14 M5 12h14' },
     { id: 'manage', label: 'Quizzes', icon: 'M4 6h16 M4 12h16 M4 18h16', count: counts.all },
-    { id: 'collections', label: 'Collections', icon: 'M3 7l9-4 9 4-9 4-9-4z M3 12l9 4 9-4 M3 17l9 4 9-4', count: collections.length },
+    { id: 'attempts', label: 'Attempts', icon: 'M3 3v18h18 M7 15l4-4 3 3 5-6', count: counts.attempts },
+    { id: 'students', label: 'Students', icon: 'M12 12a4 4 0 100-8 4 4 0 000 8z M4 21c0-4 4-6 8-6s8 2 8 6', count: stud?.total },
     { id: 'study', label: 'Study content', icon: 'M4 5a2 2 0 012-2h13v16H6a2 2 0 00-2 2z M4 21V5 M9 7h6' },
     { id: 'readers', label: 'Readers', icon: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z M12 15a3 3 0 100-6 3 3 0 000 6z' },
-    { id: 'students', label: 'Students', icon: 'M12 12a4 4 0 100-8 4 4 0 000 8z M4 21c0-4 4-6 8-6s8 2 8 6' },
     { id: 'tutors', label: 'Tutors', icon: 'M12 3l10 5-10 5L2 8z M6 10.5V16c0 1.5 3 3 6 3s6-1.5 6-3v-5.5', count: waiting.length || undefined, alert: waiting.length > 0 },
   ];
   const go = (id) => {
@@ -607,7 +478,7 @@ export default function Admin() {
     if (id === 'tutors') loadTutors();
     window.scrollTo({ top: 0 });
   };
-  const title = view === 'newcollection' ? 'New collection' : view === 'newlesson' ? 'Add a lesson' : NAV.find((n) => n.id === view)?.label || 'Admin';
+  const title = view === 'newlesson' ? 'Add a lesson' : NAV.find((n) => n.id === view)?.label || 'Admin';
   const topQuizzes = [...quizzes].sort((x, y) => (y.submissionCount || 0) - (x.submissionCount || 0)).slice(0, 5);
   const icon = (d) => (
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
@@ -616,7 +487,7 @@ export default function Admin() {
   return (
     <NavFrame
       items={NAV}
-      current={view === 'newcollection' ? 'collections' : view === 'newlesson' ? 'study' : view}
+      current={view === 'newlesson' ? 'study' : view}
       onSelect={go}
       brand={<div className="nf-brand">Instrict <span>Quizmate</span><small>Admin</small></div>}
       tools={<ThemeToggle />}
@@ -635,7 +506,7 @@ export default function Admin() {
           <div className="adm-stats">
             <div className="card"><span>Quizzes</span><strong>{counts.all}</strong><em>{counts.public} public, {counts.private} private</em></div>
             <div className="card"><span>Attempts</span><strong>{counts.attempts}</strong><em>across all quizzes</em></div>
-            <div className="card"><span>Collections</span><strong>{collections.length}</strong><em>{collections.filter((c) => c.published).length} shown</em></div>
+            <div className="card"><span>Students</span><strong>{stud ? stud.total : '...'}</strong><em>{stud?.counts ? `${stud.counts.jamb} JAMB, ${stud.counts.post_utme} Post-UTME, ${stud.counts.university} University` : 'signed up'}</em></div>
             <div className="card"><span>Tutors</span><strong>{tutors.length}</strong><em>{tutors.filter((t) => t.active).length} active, {waiting.length} not active</em></div>
           </div>
 
@@ -643,11 +514,30 @@ export default function Admin() {
             <h2 className="sec-title">Quick actions</h2>
             <div className="row">
               <button type="button" className="btn sm" onClick={() => go('add')}>Add a quiz</button>
-              <button type="button" className="btn sm ghost" onClick={() => go('newcollection')}>New collection</button>
+              <button type="button" className="btn sm ghost" onClick={() => go('students')}>Students</button>
+              <button type="button" className="btn sm ghost" onClick={() => go('attempts')}>Attempts</button>
               <button type="button" className="btn sm ghost" onClick={() => go('newlesson')}>Add a lesson</button>
               <button type="button" className="btn sm ghost" onClick={() => go('manage')}>All quizzes</button>
               <button type="button" className="btn sm ghost" onClick={() => go('tutors')}>Tutors</button>
             </div>
+          </section>
+
+          <section className="card stack tight">
+            <div className="row between">
+              <h2 className="sec-title">Newest students</h2>
+              <button type="button" className="btn sm ghost" onClick={() => go('students')}>See all {stud?.total ?? ''}</button>
+            </div>
+            {!stud && <p className="muted small">Loading...</p>}
+            {stud && !stud.students.length && <p className="muted small">No students yet.</p>}
+            {stud && stud.students.slice(0, 6).map((x) => (
+              <div key={x.id} className="tutor-row">
+                <div>
+                  <strong>{x.name || x.email || 'Student'}</strong>
+                  <p className="muted small">{[({ jamb: 'JAMB', waec: 'JAMB', post_utme: 'Post-UTME', university: 'University' })[x.track] || x.track, x.school].filter(Boolean).join(', ')}</p>
+                </div>
+                <span className="muted small">{x.joined ? new Date(x.joined).toLocaleDateString() : ''}</span>
+              </div>
+            ))}
           </section>
 
           {waiting.length > 0 && (
@@ -656,7 +546,7 @@ export default function Admin() {
               {waiting.slice(0, 5).map((t) => (
                 <div key={t.id} className="tutor-row">
                   <div>
-                    <strong>{t.name || t.email || 'Unnamed tutor'}</strong>
+                    <strong>{t.name || 'Unnamed tutor'}</strong>
                     <p className="muted small">{t.freeUsed ? 'Free session used, waiting for you' : 'Free session available'}</p>
                   </div>
                   <button type="button" className="btn sm" onClick={() => setTutorActive(t, true)}>Activate</button>
@@ -803,16 +693,6 @@ export default function Admin() {
 
             {isPrivate && (
               <div className="subcard stack tight">
-                <label>Collection <span className="opt-tag">optional</span>
-                  <select value={collectionId} onChange={(e) => setCollectionId(e.target.value)}>
-                    <option value="">No collection (this set gets its own code)</option>
-                    {collections.map((c) => <option key={c.id} value={c.id}>{c.title} ({c.code})</option>)}
-                  </select>
-                  <span className="hint">
-                    A collection is one subject with one code word. Students see all its sets and one combined leaderboard. Make collections in the Collections tab.
-                  </span>
-                </label>
-
                 {chosenCollection ? (
                   <p className="hint">This set is part of the collection and opens with its code word.</p>
                 ) : (
@@ -909,75 +789,6 @@ export default function Admin() {
         </>
       )}
 
-      {view === 'newcollection' && (
-        <>
-          {colDone && (
-            <div className="card done stack tight">
-              <strong className="done-title">Collection created</strong>
-              <button type="button" className="code-pill big" onClick={() => copy(colDone.code, 'Code copied')}>
-                <span>Code</span><strong>{colDone.code}</strong>
-              </button>
-              <p className="hint">Students type this code word, or open the link. Next, add its sets.</p>
-              <div className="row">
-                <button className="btn sm" onClick={() => copy(`${origin}/c/${colDone.code}`, 'Link copied')}>Copy link</button>
-                <button className="btn sm ghost" onClick={() => { setView('add'); setKind('private'); setColDone(null); window.scrollTo({ top: 0 }); }}>Add a set to it</button>
-                <button className="btn sm ghost" onClick={() => go('collections')}>View collections</button>
-                <button className="btn sm ghost" onClick={() => setColDone(null)}>Dismiss</button>
-              </div>
-            </div>
-          )}
-
-          <section className="card stack">
-            <h2 className="sec-title">New collection</h2>
-            <p className="hint">One collection is one subject, for example Physics or Evolution. It gets one code word, a page listing its sets, and one leaderboard.</p>
-            <label>Code word
-              <input
-                value={colForm.code}
-                maxLength={30}
-                autoCapitalize="none"
-                autoCorrect="off"
-                onChange={(e) => setColForm({ ...colForm, code: typeCode(e.target.value) })}
-                placeholder="evolution"
-              />
-              <span className="hint">
-                What students type, or the end of the link. Letters, numbers and hyphens, 3 to 30 characters. Every collection needs its own.
-                {colForm.code && ` Link: ${origin}/c/${colForm.code}`}
-              </span>
-            </label>
-            <label>Title
-              <input value={colForm.title} onChange={(e) => setColForm({ ...colForm, title: e.target.value })} placeholder="Evolution" />
-              <span className="hint">The name students see at the top of the page.</span>
-            </label>
-            <label>Description <span className="opt-tag">optional</span>
-              <input value={colForm.description} onChange={(e) => setColForm({ ...colForm, description: e.target.value })} placeholder="Chapters 1 to 6 for the first test" />
-            </label>
-            {SHOW_CREATORS && (
-            <label>Creator card <span className="opt-tag">optional</span>
-              <select value={colForm.creatorId} onChange={(e) => setColForm({ ...colForm, creatorId: e.target.value })}>
-                <option value="">No creator card</option>
-                {creators.map((c) => <option key={c.id} value={c.id}>{c.name}{c.post ? `, ${c.post}` : ''}</option>)}
-              </select>
-              <span className="hint">Shown to students as "Presented by" on the collection page and on each set.</span>
-            </label>
-            )}
-            {creatorFold}
-            {colMsg && !editId && <p className="error small">{colMsg}</p>}
-            <button type="button" className="btn" disabled={!canCreateCollection} onClick={createCollection}>Create collection</button>
-          </section>
-        </>
-      )}
-
-      {view === 'collections' && (
-        <>
-          <div className="row between">
-            <span className="muted small">{collections.length} {collections.length === 1 ? 'collection' : 'collections'}</span>
-            <button type="button" className="btn sm" onClick={() => go('newcollection')}>New collection</button>
-          </div>
-          {!collections.length && <p className="muted">No collections yet.</p>}
-          {collections.map((c) => renderCollection(c))}
-        </>
-      )}
-
       {view === 'creators' && (
         <>
           <section className="card stack">
@@ -1002,6 +813,8 @@ export default function Admin() {
 
       {view === 'readers' && <AdminReaders pw={pw} />}
 
+      {view === 'attempts' && <AdminAttempts pw={pw} />}
+
       {view === 'students' && <AdminStudents pw={pw} flash={flash} />}
 
       {view === 'tutors' && (
@@ -1017,7 +830,7 @@ export default function Admin() {
             <section key={t.id} className="card stack tight">
               <div className="tutor-row">
                 <div>
-                  <strong>{t.name || t.email || 'Unnamed tutor'}</strong>
+                  <strong>{t.name || 'Unnamed tutor'}</strong>
                   <p className="muted small">{[t.email, t.centre].filter(Boolean).join(', ')}</p>
                   <p className="muted small">{t.active ? 'Active' : t.freeUsed ? 'Free session used' : 'Free session available'}</p>
                 </div>

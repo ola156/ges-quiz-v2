@@ -17,18 +17,19 @@ const CSS = `
 .pl-row .t { flex: 1; min-width: 0; font-weight: 600; color: var(--head); overflow-wrap: anywhere; }
 .pl-row .t small { display: block; margin-top: 2px; font-weight: 400; font-size: 0.85rem; color: var(--on-dark-muted); }
 .pl-row::after { content: '\\203A'; font-size: 1.5rem; line-height: 1; color: var(--on-dark-muted); }
-.pl-quizzes { margin: 6px 0 -6px; font-size: 1.05rem; }
 .pl-code summary { cursor: pointer; font-weight: 600; color: var(--link); }
 `;
 
-export default function PracticeList({ items, label, signedIn, track, custom }) {
+export default function PracticeList({ items, label, signedIn, track }) {
   const [q, setQ] = useState('');
+  const [course, setCourse] = useState('');
 
   const groups = useMemo(() => {
     const f = q.trim().toLowerCase();
+    const byCourse = course ? items.filter((x) => (x.course || 'Other sets') === course) : items;
     const shown = f
-      ? items.filter((x) => [x.title, x.course, x.description].some((v) => v.toLowerCase().includes(f)))
-      : items;
+      ? byCourse.filter((x) => [x.title, x.course, x.description].some((v) => v.toLowerCase().includes(f)))
+      : byCourse;
     const m = new Map();
     for (const x of shown) {
       const k = x.course || 'Other sets';
@@ -36,31 +37,31 @@ export default function PracticeList({ items, label, signedIn, track, custom }) 
       m.get(k).push(x);
     }
     return [...m.entries()].sort(([a], [b]) => (a === 'Other sets') - (b === 'Other sets') || a.localeCompare(b));
-  }, [items, q]);
+  }, [items, q, course]);
+
+  const courses = useMemo(() => [...new Set(items.map((x) => x.course || 'Other sets'))].sort((a, b) => (a === 'Other sets') - (b === 'Other sets') || a.localeCompare(b)), [items]);
 
   const found = groups.reduce((n, [, l]) => n + l.length, 0);
 
   return (
     <div className="stack">
       <style>{CSS}</style>
-      <h1>Practice</h1>
-      {label && <p className="muted small">Public quizzes for {label}.</p>}
-
-      {custom && (
-        <section className="card stack tight">
-          <h2 className="card-h">Build your own practice</h2>
-          <p className="muted small">Pick up to 4 subjects, how many questions, study or exam mode, and a timer. The questions are random, like the real exam.</p>
-          <Link href="/practice/custom" className="btn">Start custom practice</Link>
-          <Link href="/practice/leaderboard" className="text-link">See the leaderboard</Link>
-        </section>
-      )}
-
-      {custom && <h2 className="pl-quizzes">Or open a ready-made quiz</h2>}
+      <h1>Question bank</h1>
+      <p className="muted small">{label ? `Public question sets for ${label}.` : 'Public question sets.'} Open any set to practise it.</p>
 
       <div className="pl-search">
-        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by course, title or topic" aria-label="Search practice sets" />
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by course, title or topic" aria-label="Search the question bank" />
         {q && <button type="button" onClick={() => setQ('')} aria-label="Clear search">&times;</button>}
       </div>
+
+      {courses.length > 1 && (
+        <div className="chips" role="group" aria-label="Filter by course">
+          <button type="button" className="chip" onClick={() => setCourse('')} style={!course ? { fontWeight: 700, borderColor: 'var(--link)' } : undefined}>All</button>
+          {courses.map((c) => (
+            <button key={c} type="button" className="chip" onClick={() => setCourse(course === c ? '' : c)} style={course === c ? { fontWeight: 700, borderColor: 'var(--link)' } : undefined}>{c}</button>
+          ))}
+        </div>
+      )}
 
       <details className="pl-code">
         <summary>Have a code or link?</summary>
@@ -70,8 +71,8 @@ export default function PracticeList({ items, label, signedIn, track, custom }) 
       {!items.length && (
         <p className="muted">
           {track && track !== 'university'
-            ? 'There are no public practice sets for your exam yet. Study mode is ready, and you can still open a quiz with a code.'
-            : 'No public quizzes yet. Check back soon.'}
+            ? 'There are no public question sets for your exam yet. Study mode is ready, and you can still open a quiz with a code.'
+            : 'No public question sets yet. Check back soon.'}
         </p>
       )}
       {items.length > 0 && !found && <p className="muted">Nothing matches that search.</p>}

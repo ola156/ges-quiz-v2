@@ -32,3 +32,8 @@ i dont want that practice to go to that other stuff again the practice set shoul
 the main student dashboard home should show the progress like what the person is reading and stopped and remove that stuff that says change your univesity or somthing it is ment to be in the profile and make th university and department better just restyle the interfce and the code box too restyle everthing oyu dont havr to put it in that card 
 
 for the admin part remove the creator fom the frontend but dont delete it yet and add somethigg to nanage student accounts too i also want all the created quiz to be in its own part of the admin page all note should be in thier own page too and dont add it under in that part i am creating them and also all these things will be too much for a footbar so do a separate sidebar that retracts too for small screen and keep just 4 of the nav in the foot bar thet should be a menu on small screens too the admin tutor ans student 
+
+
+
+
+

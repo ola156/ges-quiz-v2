@@ -1,35 +1,39 @@
+import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { auth } from '@clerk/nextjs/server';
-import PracticeList from '../../components/PracticeList';
-import { getMember, normTrack, TRACKS } from '../../lib/member';
-import { getPublishedQuizzes } from '../../lib/data';
-import { schoolName } from '../../lib/schools';
+import { getMember } from '../../lib/member';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Practice | Instrict Quizmate' };
 
-// Public quizzes a student can take. A student sees the pool for the exam and school they chose
-// at sign-up. Quizzes that were public before exams were tagged count as University.
+// Practice is your own custom practice. The ready-made public sets live in the Question bank.
 export default async function Practice() {
   const { userId } = await auth();
-  const [member, all] = await Promise.all([userId ? getMember(userId) : null, getPublishedQuizzes()]);
+  const member = userId ? await getMember(userId) : null;
+  if (!member || member.role === 'tutor') redirect('/bank');
 
-  const student = member && member.role !== 'tutor' ? member : null;
-  const pool = student
-    ? all.filter((q) => {
-        if (normTrack(q.track) !== student.track) return false;
-        return !q.school || q.school === student.school;
-      })
-    : all;
+  return (
+    <div className="stack">
+      <h1>Practice</h1>
 
-  const items = pool.map((q) => ({
-    slug: q.slug,
-    title: q.title,
-    course: (q.course || '').trim(),
-    description: q.description || '',
-    count: q.questions?.[0]?.count ?? 0,
-    minutes: q.time_limit_minutes || 0,
-  }));
+      <section className="card stack tight">
+        <h2 className="card-h">Build your own practice</h2>
+        <p className="muted small">Pick up to 4 subjects, how many questions, study or exam mode, and a timer. The questions are random, like the real exam.</p>
+        <Link href="/practice/custom" className="btn">Start custom practice</Link>
+        <Link href="/practice/leaderboard" className="text-link">See the leaderboard</Link>
+      </section>
 
-  const label = student ? [TRACKS[student.track], student.school ? schoolName(student.school) : ''].filter(Boolean).join(', ') : '';
-  return <PracticeList items={items} label={label} signedIn={Boolean(member)} track={student?.track || ''} custom={Boolean(student)} />;
+      <section className="card stack tight">
+        <h2 className="card-h">Question bank</h2>
+        <p className="muted small">Ready-made question sets for your exam, made by admin and tutors. Open one and practise it.</p>
+        <Link href="/bank" className="btn ghost">Browse the question bank</Link>
+      </section>
+
+      <section className="card stack tight">
+        <h2 className="card-h">History</h2>
+        <p className="muted small">Every quiz and practice you have done, with your scores.</p>
+        <Link href="/history" className="btn ghost">See my history</Link>
+      </section>
+    </div>
+  );
 }

@@ -29,7 +29,20 @@ export async function GET(req) {
 
   const { data, count, error } = await query;
   if (error) return bad(error.message, 500);
+
+  // The admin dashboard asks for the exam split once, with ?summary=1.
+  let counts = null;
+  if (u.searchParams.get('summary') === '1') {
+    const head = (f) => f(db().from('members').select('clerk_id', { count: 'exact', head: true }).eq('role', 'student'));
+    const [j, p, c] = await Promise.all([
+      head((x) => x.in('track', ['jamb', 'waec'])),
+      head((x) => x.eq('track', 'post_utme')),
+      head((x) => x.eq('track', 'university')),
+    ]);
+    counts = { jamb: j.count ?? 0, post_utme: p.count ?? 0, university: c.count ?? 0 };
+  }
   return NextResponse.json({
+    counts,
     students: (data || []).map((s) => ({
       id: s.clerk_id, name: s.display_name || '', email: s.email || '', track: s.track, school: s.school || '',
       department: s.department || '', level: s.class_level || '', joined: s.created_at,
