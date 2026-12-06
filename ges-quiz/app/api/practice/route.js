@@ -20,14 +20,18 @@ export async function POST(req) {
   if (body.action === 'start') {
     const member = await getMember(userId);
     if (!member) return bad('Finish setting up your account first.', 403);
-    const count = Math.round(Number(body.count));
     const mode = body.mode === 'exam' ? 'exam' : 'study';
     const keys = [...new Set((Array.isArray(body.subjects) ? body.subjects : [body.subject]).map((k) => String(k || '').slice(0, 120)).filter(Boolean))];
     if (!keys.length || keys.length > MAX_SUBJECTS) return bad(`Pick between 1 and ${MAX_SUBJECTS} subjects.`);
-    if (!Number.isFinite(count) || count < 1 || count > MAX_QUESTIONS) return bad(`Choose between 1 and ${MAX_QUESTIONS} questions per subject.`);
-    if (count * keys.length > MAX_TOTAL) return bad(`That is more than ${MAX_TOTAL} questions in one go. Choose fewer per subject.`);
 
-    const picks = await Promise.all(keys.map((k) => pickQuestions(member.track, member.school, k, count)));
+    // How many questions per subject: a number for each subject (counts), or one number for all of them (count).
+    const each = body.counts && typeof body.counts === 'object' ? body.counts : null;
+    const want = keys.map((k) => Math.round(Number(each ? each[k] : body.count)));
+    if (want.some((n) => !Number.isFinite(n) || n < 1 || n > MAX_QUESTIONS)) return bad(`Choose between 1 and ${MAX_QUESTIONS} questions for each subject.`);
+    const total = want.reduce((n, x) => n + x, 0);
+    if (total > MAX_TOTAL) return bad(`That is ${total} questions. The most in one go is ${MAX_TOTAL}, so choose fewer.`);
+
+    const picks = await Promise.all(keys.map((k, i) => pickQuestions(member.track, member.school, k, want[i])));
     if (picks.some((p) => !p || !p.questions.length)) return bad('One of those subjects has no questions yet.', 404);
 
     // Questions stay grouped by subject, in the order the student chose them, like the real exam.

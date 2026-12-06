@@ -3,69 +3,80 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import CodeBox from './CodeBox';
 
+// The frame around signed-in pages keeps text pages in a narrow column. The question bank is a table, so it takes the full width.
 const CSS = `
-.pl-search { position: relative; }
-.pl-search input { width: 100%; padding-right: 40px; }
-.pl-search button { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: var(--on-dark-muted); font-size: 1.3rem; cursor: pointer; }
-.pl-group { margin: 14px 0 0; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
-.pl-group h2 { margin: 0; font-size: 1rem; }
-.pl-group a { font-size: 0.85rem; color: var(--link); text-decoration: none; font-weight: 600; }
-.pl-list { list-style: none; margin: 6px 0 0; padding: 0; border-top: 1px solid var(--surface-line); }
-.pl-list li { border-bottom: 1px solid var(--surface-line); }
-.pl-row { display: flex; align-items: center; gap: 12px; padding: 14px 4px; color: var(--ink); text-decoration: none; }
-.pl-row:hover { background: var(--wash); }
-.pl-row .t { flex: 1; min-width: 0; font-weight: 600; color: var(--head); overflow-wrap: anywhere; }
-.pl-row .t small { display: block; margin-top: 2px; font-weight: 400; font-size: 0.85rem; color: var(--on-dark-muted); }
-.pl-row::after { content: '\\203A'; font-size: 1.5rem; line-height: 1; color: var(--on-dark-muted); }
-.pl-code summary { cursor: pointer; font-weight: 600; color: var(--link); }
+.nf-body:has(.pg-wide) { max-width: none; }
+.qb-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.qb-search { position: relative; flex: 1 1 260px; min-width: 0; }
+.qb-search input { width: 100%; padding-right: 40px; }
+.qb-search button { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: #6b7280; font-size: 1.3rem; cursor: pointer; }
+.qb-bar select { flex: 0 1 260px; width: auto; min-width: 150px; }
+.qb-count { color: var(--on-dark-muted); font-size: 0.9rem; white-space: nowrap; }
+.qb-table { border-top: 1px solid var(--surface-line); }
+.qb-row { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) 110px 90px 96px; gap: 14px; align-items: center; padding: 12px 10px; border-bottom: 1px solid var(--surface-line); }
+.qb-row.head { padding-top: 10px; padding-bottom: 10px; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--on-dark-muted); }
+.qb-row:not(.head):hover { background: var(--wash); }
+.qb-title { min-width: 0; font-weight: 600; color: var(--head); overflow-wrap: anywhere; }
+.qb-title small { display: block; margin-top: 2px; font-weight: 400; font-size: 0.85rem; color: var(--on-dark-muted); }
+.qb-cell { min-width: 0; color: var(--on-dark); overflow-wrap: anywhere; }
+.qb-cell a { color: var(--link); text-decoration: none; }
+.qb-cell a:hover { text-decoration: underline; }
+.qb-go { justify-self: end; }
+.qb-code summary { cursor: pointer; font-weight: 600; color: var(--link); }
+@media (max-width: 760px) {
+  .qb-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "t go" "c go" "m go"; gap: 2px 12px; }
+  .qb-row.head { display: none; }
+  .qb-row .qb-title { grid-area: t; }
+  .qb-row .c-course { grid-area: c; font-size: 0.85rem; color: var(--on-dark-muted); }
+  .qb-row .c-count, .qb-row .c-time { display: none; }
+  .qb-row .c-meta { grid-area: m; font-size: 0.85rem; color: var(--on-dark-muted); }
+  .qb-row .qb-go { grid-area: go; }
+}
+@media (min-width: 761px) { .c-meta { display: none; } }
 `;
 
-export default function PracticeList({ items, label, signedIn, track }) {
+export default function PracticeList({ items, label, track }) {
   const [q, setQ] = useState('');
   const [course, setCourse] = useState('');
 
-  const groups = useMemo(() => {
+  const courses = useMemo(
+    () => [...new Set(items.map((x) => x.course || 'Other sets'))].sort((a, b) => (a === 'Other sets') - (b === 'Other sets') || a.localeCompare(b)),
+    [items],
+  );
+
+  const rows = useMemo(() => {
     const f = q.trim().toLowerCase();
-    const byCourse = course ? items.filter((x) => (x.course || 'Other sets') === course) : items;
-    const shown = f
-      ? byCourse.filter((x) => [x.title, x.course, x.description].some((v) => v.toLowerCase().includes(f)))
-      : byCourse;
-    const m = new Map();
-    for (const x of shown) {
-      const k = x.course || 'Other sets';
-      if (!m.has(k)) m.set(k, []);
-      m.get(k).push(x);
-    }
-    return [...m.entries()].sort(([a], [b]) => (a === 'Other sets') - (b === 'Other sets') || a.localeCompare(b));
+    return items
+      .filter((x) => !course || (x.course || 'Other sets') === course)
+      .filter((x) => !f || [x.title, x.course, x.description].some((v) => (v || '').toLowerCase().includes(f)))
+      .sort((a, b) => (a.course || '~').localeCompare(b.course || '~') || a.title.localeCompare(b.title));
   }, [items, q, course]);
 
-  const courses = useMemo(() => [...new Set(items.map((x) => x.course || 'Other sets'))].sort((a, b) => (a === 'Other sets') - (b === 'Other sets') || a.localeCompare(b)), [items]);
-
-  const found = groups.reduce((n, [, l]) => n + l.length, 0);
-
   return (
-    <div className="stack">
+    <div className="stack pg-wide">
       <style>{CSS}</style>
-      <h1>Question bank</h1>
-      <p className="muted small">{label ? `Public question sets for ${label}.` : 'Public question sets.'} Open any set to practise it.</p>
-
-      <div className="pl-search">
-        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by course, title or topic" aria-label="Search the question bank" />
-        {q && <button type="button" onClick={() => setQ('')} aria-label="Clear search">&times;</button>}
+      <div>
+        <h1>Question bank</h1>
+        <p className="muted small">{label ? `Public question sets for ${label}.` : 'Public question sets.'} Open any set to practise it.</p>
       </div>
 
-      {courses.length > 1 && (
-        <div className="chips" role="group" aria-label="Filter by course">
-          <button type="button" className="chip" onClick={() => setCourse('')} style={!course ? { fontWeight: 700, borderColor: 'var(--link)' } : undefined}>All</button>
-          {courses.map((c) => (
-            <button key={c} type="button" className="chip" onClick={() => setCourse(course === c ? '' : c)} style={course === c ? { fontWeight: 700, borderColor: 'var(--link)' } : undefined}>{c}</button>
-          ))}
+      <div className="qb-bar">
+        <div className="qb-search">
+          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by course, title or topic" aria-label="Search the question bank" />
+          {q && <button type="button" onClick={() => setQ('')} aria-label="Clear search">&times;</button>}
         </div>
-      )}
+        {courses.length > 1 && (
+          <select value={course} onChange={(e) => setCourse(e.target.value)} aria-label="Filter by course">
+            <option value="">All courses</option>
+            {courses.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+        )}
+        <span className="qb-count">{rows.length} {rows.length === 1 ? 'set' : 'sets'}</span>
+      </div>
 
-      <details className="pl-code">
+      <details className="qb-code">
         <summary>Have a code or link?</summary>
-        <div style={{ marginTop: 10 }}><CodeBox /></div>
+        <div style={{ marginTop: 10, maxWidth: 480 }}><CodeBox /></div>
       </details>
 
       {!items.length && (
@@ -75,28 +86,31 @@ export default function PracticeList({ items, label, signedIn, track }) {
             : 'No public question sets yet. Check back soon.'}
         </p>
       )}
-      {items.length > 0 && !found && <p className="muted">Nothing matches that search.</p>}
+      {items.length > 0 && !rows.length && <p className="muted">Nothing matches that search.</p>}
 
-      {groups.map(([name, list]) => (
-        <section key={name}>
-          <div className="pl-group">
-            <h2>{name}</h2>
-            {name !== 'Other sets' && <Link href={`/course/${encodeURIComponent(name)}`}>Course page</Link>}
+      {rows.length > 0 && (
+        <div className="qb-table" role="table" aria-label="Question sets">
+          <div className="qb-row head" role="row">
+            <span role="columnheader">Set</span>
+            <span role="columnheader">Course</span>
+            <span role="columnheader">Questions</span>
+            <span role="columnheader">Time</span>
+            <span role="columnheader" />
           </div>
-          <ul className="pl-list">
-            {list.map((x) => (
-              <li key={x.slug}>
-                <Link href={`/quiz/${x.slug}`} className="pl-row">
-                  <span className="t">
-                    {x.title}
-                    <small>{[`${x.count} questions`, x.minutes ? `${x.minutes} min` : ''].filter(Boolean).join(' · ')}</small>
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
+          {rows.map((x) => (
+            <div key={x.slug} className="qb-row" role="row">
+              <span className="qb-title" role="cell">{x.title}</span>
+              <span className="qb-cell c-course" role="cell">
+                {x.course ? <Link href={`/course/${encodeURIComponent(x.course)}`}>{x.course}</Link> : 'Other sets'}
+              </span>
+              <span className="qb-cell c-count" role="cell">{x.count}</span>
+              <span className="qb-cell c-time" role="cell">{x.minutes ? `${x.minutes} min` : 'No limit'}</span>
+              <span className="qb-cell c-meta">{[`${x.count} questions`, x.minutes ? `${x.minutes} min` : 'No limit'].join(' · ')}</span>
+              <Link href={`/quiz/${x.slug}`} className="btn sm qb-go">Start</Link>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

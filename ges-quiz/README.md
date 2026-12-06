@@ -37,3 +37,6 @@ for the admin part remove the creator fom the frontend but dont delete it yet an
 
 
 
+
+
+the teo pages you just created are not taking up the whole acreen it is in a small box in the mibble of the pagw i will send the global css and the practice page i said i want the custom practice to be there even if you want to put istory there sont add it as a card even the question bank too do it like a normal cbt application and in the practice as soon as it enters it should show that custom practice configuration screen 

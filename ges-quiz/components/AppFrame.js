@@ -11,6 +11,7 @@ const LIST = 'M4 6h16 M4 12h16 M4 18h16';
 const PLUS = 'M12 5v14 M5 12h14';
 const USER = 'M12 12a4 4 0 100-8 4 4 0 000 8z M4 21c0-4 4-6 8-6s8 2 8 6';
 const BANK = 'M4 5h16v4H4z M4 13h16v6H4z';
+const TROPHY = 'M8 4h8v5a4 4 0 01-8 0z M8 6H4v1a3 3 0 003 3 M16 6h4v1a3 3 0 01-3 3 M12 13v4 M8 20h8';
 const CLOCK = 'M12 7v5l3 2 M21 12a9 9 0 11-18 0 9 9 0 0118 0z';
 const CHART = 'M4 20V10 M10 20V4 M16 20v-8 M22 20H2';
 
@@ -20,6 +21,7 @@ const ITEMS = {
     { id: 'study', href: '/study', label: 'Study', icon: BOOK },
     { id: 'practice', href: '/practice', label: 'Practice', icon: LIST },
     { id: 'bank', href: '/bank', label: 'Question bank', icon: BANK },
+    { id: 'board', href: '/leaderboard', label: 'Leaderboard', icon: TROPHY },
     { id: 'history', href: '/history', label: 'History', icon: CLOCK },
     { id: 'profile', href: '/profile', label: 'Profile', icon: USER },
   ],
