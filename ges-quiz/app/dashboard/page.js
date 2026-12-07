@@ -6,6 +6,8 @@ import MathText from '../../components/MathText';
 import { getMember, getTutorAccount, tutorStatus, tutorReady, TRACKS } from '../../lib/member';
 import { schoolName } from '../../lib/schools';
 import { listSubjects, getProgress, flatten, isDone, statusText } from '../../lib/study';
+import { getHistory } from '../../lib/history';
+import { courseFilter, getAcademic } from '../../lib/faculty';
 import { db } from '../../lib/supabase';
 import { examState, lagos } from '../../lib/exam';
 
@@ -55,46 +57,99 @@ function resumePoint(subjects, progress) {
   return first ? { ...first, label: last ? 'Up next' : 'Start here' } : null;
 }
 
+const CSS = `
+.db{display:grid;gap:16px}
+.db-top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:10px}
+.db-top h1{margin:0}
+.db-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.db-stat{display:grid;gap:2px;padding:14px 16px}
+.db-stat span{font-size:.82rem;font-weight:600;color:var(--muted)}
+.db-stat strong{font-size:1.8rem;line-height:1.1;color:var(--ink)}
+.db-stat em{font-style:normal;font-size:.78rem;color:var(--muted)}
+.db-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.db-tile{display:grid;gap:4px;padding:16px;text-decoration:none;color:inherit;border:1px solid color-mix(in srgb,currentColor 16%,transparent);border-radius:12px;background:color-mix(in srgb,currentColor 4%,transparent)}
+.db-tile:hover{border-color:color-mix(in srgb,currentColor 40%,transparent)}
+.db-tile strong{font-size:1.02rem}
+.db-tile span{font-size:.82rem;color:var(--muted)}
+.db-tile.main{grid-column:span 2;background:var(--ink);color:var(--bg,#fff);border-color:transparent}
+.db-tile.main span{color:inherit;opacity:.8}
+.db-grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:16px;align-items:start}
+.db-col{display:grid;gap:16px;min-width:0}
+.db-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:10px 0;border-top:1px solid color-mix(in srgb,currentColor 12%,transparent);text-decoration:none;color:inherit}
+.db-row:first-of-type{border-top:0}
+.db-row small{grid-column:1/-1;color:var(--muted)}
+.db-bar{height:8px;border-radius:99px;background:color-mix(in srgb,currentColor 12%,transparent);overflow:hidden;grid-column:1/-1}
+.db-bar i{display:block;height:100%;background:var(--ink);border-radius:99px}
+.db-bar i.low{background:var(--red,#c0392b)}
+.db-act{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:9px 0;border-top:1px solid color-mix(in srgb,currentColor 12%,transparent)}
+.db-act:first-of-type{border-top:0}
+.db-act small{color:var(--muted)}
+@media(max-width:900px){.db-grid{grid-template-columns:1fr}.db-stats,.db-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+`;
+
+const pc = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+const lagosDay = (iso) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Africa/Lagos' });
+
 async function StudentView({ member, userId }) {
-  const subjects = await listSubjects(member.track, member.school);
+  const uni = member.track === 'university';
+  const academic = uni ? await getAcademic(userId) : null;
+  const [all0, filter, items] = await Promise.all([
+    listSubjects(member.track, member.school),
+    uni ? courseFilter(member, academic) : null,
+    getHistory(userId).catch(() => []),
+  ]);
+  const subjects = filter ? all0.filter((x) => !filter.hiddenIds.has(x.id)) : all0;
   const progress = subjects.length ? await getProgress(userId) : {};
   const track = TRACKS[member.track] || 'your exam';
-  const detail = [schoolName(member.school), member.department, member.class_level ? `${member.class_level} level` : null]
-    .filter(Boolean)
-    .join(', ');
+  const detail = [schoolName(member.school), academic?.faculty, member.department, member.class_level ? `${member.class_level} level` : null].filter(Boolean).join(', ');
 
   const rows = subjects.map((sj) => {
     const flat = flatten(sj);
-    return { sj, total: flat.length, done: flat.filter((s) => isDone(progress[s.id])).length };
+    return { sj, total: flat.length, done: flat.filter((x) => isDone(progress[x.id])).length };
   });
+  const totalLessons = rows.reduce((n, r) => n + r.total, 0);
+  const doneLessons = rows.reduce((n, r) => n + r.done, 0);
   const resume = subjects.length ? resumePoint(subjects, progress) : null;
 
-  // The course the student worked on last. Falls back to the first course for a new student.
-  let lastId = null;
-  let lastAt = 0;
-  for (const sj of subjects) {
-    for (const s of flatten(sj)) {
-      const t = progress[s.id]?.updated_at ? new Date(progress[s.id].updated_at).getTime() : 0;
-      if (t > lastAt) { lastAt = t; lastId = sj.id; }
-    }
+  // Scores from practice and quizzes (study lesson quizzes are counted in study progress instead).
+  const scored = items.filter((x) => x.type !== 'study' && x.total > 0);
+  const answered = scored.reduce((n, x) => n + x.total, 0);
+  const correct = scored.reduce((n, x) => n + x.score, 0);
+  const avg = pc(correct, answered);
+  const weekAgo = Date.now() - 7 * 86400000;
+  const days = new Set(items.filter((x) => new Date(x.at).getTime() >= weekAgo).map((x) => lagosDay(x.at))).size;
+
+  const bySubject = new Map();
+  for (const x of scored) {
+    const key = (x.type === 'practice' ? x.title : x.sub || x.title).trim();
+    const e = bySubject.get(key) || { name: key, correct: 0, total: 0, tries: 0 };
+    e.correct += x.score; e.total += x.total; e.tries += 1;
+    bySubject.set(key, e);
   }
-  const focusId = resume?.sj.id ?? lastId ?? subjects[0]?.id;
-  const focus = rows.find((r) => r.sj.id === focusId) || rows[0];
-  const pct = focus && focus.total ? Math.round((focus.done / focus.total) * 100) : 0;
-  // Only two courses on the dashboard: the last one studied, then the next one still to do.
-  const others = rows.filter((r) => r !== focus);
-  const next = others.find((r) => r.done < r.total) || others[0];
-  const shown = focus ? [focus, next].filter(Boolean) : [];
+  const perf = [...bySubject.values()].map((e) => ({ ...e, pct: pc(e.correct, e.total) })).sort((a, b) => a.pct - b.pct).slice(0, 6);
+  const recent = items.slice(0, 6);
+  const mock = member.track === 'jamb';
 
   return (
-    <>
-      <header className="dh-head">
-        <h1>{member.display_name ? `Welcome, ${member.display_name}` : 'Welcome'}</h1>
-        <p className="muted"> {track === 'university' ? 'Preparing for' : 'Preparing for Jamb'} {detail ? `: ${detail}` : ''}</p>
+    <div className="db">
+      <style>{CSS}</style>
+      <header className="db-top">
+        <div>
+          <h1>{member.display_name ? `Welcome, ${member.display_name}` : 'Welcome'}</h1>
+          <p className="muted">{uni ? 'Preparing for' : 'Enrolled for'} {track}{detail ? `: ${detail}` : ''}</p>
+        </div>
+        <Link href="/history" className="btn sm ghost">View history</Link>
       </header>
 
-      {subjects.length > 0 ? (
-        <>
+      <div className="db-stats">
+        <div className="card db-stat"><span>Questions answered</span><strong>{answered.toLocaleString('en-NG')}</strong><em>in practice and quizzes</em></div>
+        <div className="card db-stat"><span>Average score</span><strong>{answered ? `${avg}%` : '-'}</strong><em>{answered ? `${correct} of ${answered} correct` : 'take a practice to see it'}</em></div>
+        <div className="card db-stat"><span>Study progress</span><strong>{totalLessons ? `${pc(doneLessons, totalLessons)}%` : '-'}</strong><em>{totalLessons ? `${doneLessons} of ${totalLessons} lessons` : 'no lessons yet'}</em></div>
+        <div className="card db-stat"><span>Active this week</span><strong>{days}</strong><em>{days === 1 ? 'day' : 'days'} of 7</em></div>
+      </div>
+
+      <div className="db-grid">
+        <div className="db-col">
           {resume ? (
             <Link href={`/study/${resume.sj.exam}/${resume.sj.id}/${resume.s.id}`} className="dh-resume">
               <span className="dh-resume-text">
@@ -110,68 +165,36 @@ async function StudentView({ member, userId }) {
                 <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14 M13 6l6 6-6 6" /></svg>
               </span>
             </Link>
-          ) : (
-            <p className="dh-finished">You have finished every subtopic. Open any subject below to revise.</p>
-          )}
+          ) : subjects.length ? (
+            <p className="dh-finished">You have finished every lesson. Open any subject to revise.</p>
+          ) : null}
 
-          <section className="dh-block">
-            <div className="dh-block-head">
-              <span className="dh-label">{focus ? <MathText text={focus.sj.name} /> : 'Your progress'}</span>
-              <span className="muted small">{focus?.done ?? 0} of {focus?.total ?? 0} subtopics done</span>
-            </div>
-            <div className="dh-meter" role="progressbar" aria-label="Course progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
-              <span style={{ width: `${pct}%` }} />
-            </div>
-            <ul className="slist">
-              {shown.map(({ sj, total, done }) => (
-                <li key={sj.id}>
-                  <Link href={`/study/${sj.exam}/${sj.id}`} className="srow go">
-                    <span className="t">
-                      <MathText text={sj.name} />
-                      <small>{done === total ? 'All subtopics done' : `${done} of ${total} subtopics done`}</small>
-                    </span>
-                    {done === total ? <span className="tick" aria-label="Complete">&#10003;</span> : <span className="m">{Math.round((done / total) * 100)}%</span>}
-                  </Link>
-                </li>
+          
+          <section className="card stack tight">
+            <h2 className="sec-title">Score by subject</h2>
+            {!perf.length && <p className="muted small">Finish a practice or quiz and your weakest subjects show up here.</p>}
+            <div>
+              {perf.map((e) => (
+                <div key={e.name} className="db-row">
+                  <strong>{e.name}</strong>
+                  <span className="muted small">{e.pct}%</span>
+                  <span className="db-bar"><i className={e.pct < 50 ? 'low' : ''} style={{ width: `${e.pct}%` }} /></span>
+                  <small>{e.tries} {e.tries === 1 ? 'attempt' : 'attempts'}, {e.total} questions{e.pct < 50 ? '. Needs more work' : ''}</small>
+                </div>
               ))}
-            </ul>
-            {rows.length > 2 && <Link href="/study" className="text-link">See all {rows.length} subjects</Link>}
+            </div>
           </section>
-        </>
-      ) : (
-        <section className="dh-block">
-          <span className="dh-label">Study</span>
-          <p className="muted">{track} study is not ready yet. If your tutor gave you a code or link, you can use it below.</p>
-        </section>
-      )}
+        </div>
 
-      <section className="dh-block">
-        <span className="dh-label">Practice</span>
-        <ul className="slist">
-          <li>
-            <Link href="/practice/custom" className="srow go">
-              <span className="t">
-                Custom practice
-                <small>Pick up to 4 subjects, how many questions, study or exam mode, and a timer</small>
-              </span>
-            </Link>
-          </li>
-          <li>
-            <Link href="/practice" className="srow go">
-              <span className="t">
-                Practice quizzes
-                <small>{member.track === 'university' ? 'Course quizzes with instant corrections and leaderboards' : `Public quizzes for ${track}, with corrections`}</small>
-              </span>
-            </Link>
-          </li>
-        </ul>
-      </section>
-
-      <section className="dh-block">
-        <label className="dh-label" htmlFor="home-code">Have a code?</label>
-        <CodeBox variant="line" />
-      </section>
-    </>
+        <div className="db-col">
+        
+          <section className="card stack tight">
+            <label className="dh-label" htmlFor="home-code">Have a code?</label>
+            <CodeBox variant="line" />
+          </section>
+        </div>
+      </div>
+    </div>
   );
 }
 
