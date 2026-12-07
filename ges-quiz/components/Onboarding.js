@@ -2,25 +2,14 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { SCHOOLS, schoolName } from '../lib/schools';
+import { ALL_LEVELS, OPEN_LEVELS, SEMESTERS } from '../lib/levels';
 
-// active: false keeps the exam type on screen but locked, until it is ready to launch.
 const TRACKS = [
-  { id: 'jamb', title: 'JAMB', note: 'UTME practice and mock exams', active: true },
-  { id: 'post_utme', title: 'Post-UTME', note: 'Screening for the school you applied to', active: false },
-  { id: 'university', title: 'University', note: 'Course quizzes for your department', active: false },
+  { id: 'jamb', title: 'JAMB', note: 'UTME practice and mock exams' },
+  { id: 'post_utme', title: 'Post-UTME', note: 'Screening for the school you applied to' },
+  { id: 'university', title: 'University', note: 'Course quizzes for your department' },
 ];
-const isActive = (id) => TRACKS.some((t) => t.id === id && t.active);
-const LOCKED_STYLE = { opacity: 0.5, cursor: 'not-allowed' };
-
-function SoonTag() {
-  return (
-    <span style={{ marginLeft: 8, padding: '1px 8px', borderRadius: 99, background: 'rgba(107,114,128,0.18)', fontSize: '0.7rem', fontWeight: 600, verticalAlign: 'middle' }}>
-      Coming soon
-    </span>
-  );
-}
 const NEEDS_SCHOOL = ['post_utme', 'university'];
-const CLASS_LEVELS = ['100', '200', '300', '400', '500', '600'];
 
 // Pick from the fixed school list, so the same school is never saved under two spellings.
 function SchoolPicker({ value, onChange, max = 10 }) {
@@ -59,25 +48,23 @@ function SchoolPicker({ value, onChange, max = 10 }) {
   );
 }
 
-export default function Onboarding({ startRole, fullName, initial }) {
+export default function Onboarding({ startRole, fullName, faculties = [], initial }) {
   const router = useRouter();
   const [role, setRole] = useState(startRole);
   const [track, setTrack] = useState(initial?.track || '');
   const [school, setSchool] = useState(initial?.school || '');
   const [department, setDepartment] = useState(initial?.department || '');
   const [classLevel, setClassLevel] = useState(initial?.classLevel || '');
+  const [facultyId, setFacultyId] = useState(initial?.facultyId || '');
+  const [semester, setSemester] = useState(initial?.semester || '');
   const [displayName, setDisplayName] = useState(initial?.displayName || fullName || '');
   const [centre, setCentre] = useState(initial?.centre || '');
   const [tracks, setTracks] = useState(initial?.tracks || []);
   const [schools, setSchools] = useState(initial?.schools || []);
   const needsSchools = tracks.some((t) => NEEDS_SCHOOL.includes(t));
   const toggleTrack = (id) => setTracks((all) => (all.includes(id) ? all.filter((t) => t !== id) : [...all, id]));
-  // student: name (only when we do not have one yet) -> track -> details (only when a school is needed). tutor: one form.
-  const [stage, setStage] = useState(
-    startRole === 'student' && !displayName.trim() ? 'name'
-      : startRole === 'student' && initial?.track && NEEDS_SCHOOL.includes(initial.track) ? 'details'
-      : 'main'
-  );
+  // student: track -> details (only when a school is needed). tutor: one form.
+  const [stage, setStage] = useState(startRole === 'student' && initial?.track && NEEDS_SCHOOL.includes(initial.track) ? 'details' : 'main');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -101,11 +88,10 @@ export default function Onboarding({ startRole, fullName, initial }) {
   }
 
   function pickTrack(id) {
-    if (!isActive(id)) return;
     setTrack(id);
     setError('');
     if (NEEDS_SCHOOL.includes(id)) setStage('details');
-    else save({ role: 'student', track: id, displayName });
+    else save({ role: 'student', track: id });
   }
 
   function back() {
@@ -119,7 +105,7 @@ export default function Onboarding({ startRole, fullName, initial }) {
       <section className="panel stack">
         <h1>How will you use Instrict Quizmate?</h1>
         <div className="stack tight">
-          <button type="button" className="pick" onClick={() => { setRole('student'); setStage(displayName.trim() ? 'main' : 'name'); }}>
+          <button type="button" className="pick" onClick={() => { setRole('student'); setStage('main'); }}>
             <strong>I am a student</strong>
             <span>Practice for an exam and track how you are doing</span>
           </button>
@@ -173,38 +159,12 @@ export default function Onboarding({ startRole, fullName, initial }) {
     );
   }
 
-  if (stage === 'name') {
-    return (
-      <form
-        className="panel stack"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!displayName.trim()) return;
-          if (initial?.track) {
-            // Already set up before and only the name was missing, so save it with what they chose earlier.
-            save({ role: 'student', track: initial.track, school, department, classLevel, displayName });
-            return;
-          }
-          setStage('main');
-        }}>
-        <button type="button" className="back-btn" onClick={back}>Back</button>
-        <h1>What should we call you?</h1>
-        <p className="muted">Your tutor and your results show this name.</p>
-        <label>Your full name
-          <input required maxLength={80} autoComplete="name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
-        </label>
-        {error && <p className="error" role="alert">{error}</p>}
-        <button className="btn" disabled={busy || !displayName.trim()}>{busy ? 'Saving...' : 'Continue'}</button>
-      </form>
-    );
-  }
-
   if (stage === 'details') {
     const isUni = track === 'university';
     return (
       <form
         className="panel stack"
-        onSubmit={(e) => { e.preventDefault(); save({ role: 'student', track, school, department, classLevel, displayName }); }}>
+        onSubmit={(e) => { e.preventDefault(); save({ role: 'student', track, school, department, classLevel, facultyId, semester }); }}>
         <button type="button" className="back-btn" onClick={back}>Back</button>
         <h1>{isUni ? 'Which university?' : 'Which school did you apply to?'}</h1>
         <div className="stack tight">
@@ -213,19 +173,38 @@ export default function Onboarding({ startRole, fullName, initial }) {
         </div>
         {isUni && (
           <>
-            <label>Department (optional)
-              <input maxLength={80} autoComplete="off" value={department} onChange={(e) => setDepartment(e.target.value)} />
+            {faculties.length > 0 && (
+              <label>Faculty
+                <select value={facultyId} onChange={(e) => setFacultyId(e.target.value)}>
+                  <option value="">Select your faculty</option>
+                  {faculties.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+                </select>
+              </label>
+            )}
+            <label>Department
+              <input maxLength={80} autoComplete="off" value={department} onChange={(e) => setDepartment(e.target.value)} placeholder="e.g. Archaeology and Anthropology" />
             </label>
-            <label>Level (optional)
+            <label>Level
               <select value={classLevel} onChange={(e) => setClassLevel(e.target.value)}>
                 <option value="">Select level</option>
-                {CLASS_LEVELS.map((l) => <option key={l} value={l}>{l} level</option>)}
+                {ALL_LEVELS.map((l) => <option key={l} value={l} disabled={!OPEN_LEVELS.includes(l)}>{l} level{OPEN_LEVELS.includes(l) ? '' : ' (coming soon)'}</option>)}
               </select>
             </label>
+            <div className="stack tight">
+              <strong>Semester</strong>
+              <div className="row">
+                {SEMESTERS.map(([k, l]) => (
+                  <button type="button" key={k} className={`pick ${semester === k ? 'on' : ''}`} style={{ flex: '1 1 160px', width: 'auto' }} aria-pressed={semester === k} onClick={() => setSemester(k)}>
+                    <strong>{l}</strong>
+                  </button>
+                ))}
+              </div>
+              <span className="muted small">You can switch semester later from the Study page.</span>
+            </div>
           </>
         )}
         {error && <p className="error" role="alert">{error}</p>}
-        <button className="btn" disabled={busy || !school.trim()}>{busy ? 'Saving...' : 'Continue'}</button>
+        <button className="btn" disabled={busy || !school.trim() || (isUni && (!department.trim() || !classLevel || !semester || (faculties.length > 0 && !facultyId)))}>{busy ? 'Saving...' : 'Continue'}</button>
       </form>
     );
   }
@@ -236,14 +215,8 @@ export default function Onboarding({ startRole, fullName, initial }) {
       <h1>What are you preparing for?</h1>
       <div className="stack tight">
         {TRACKS.map((t) => (
-          <button
-            type="button"
-            key={t.id}
-            className={`pick ${track === t.id ? 'on' : ''}`}
-            style={t.active ? undefined : LOCKED_STYLE}
-            disabled={busy || !t.active}
-            onClick={() => pickTrack(t.id)}>
-            <strong>{t.title}{!t.active && <SoonTag />}</strong>
+          <button type="button" key={t.id} className={`pick ${track === t.id ? 'on' : ''}`} disabled={busy} onClick={() => pickTrack(t.id)}>
+            <strong>{t.title}</strong>
             <span>{t.note}</span>
           </button>
         ))}

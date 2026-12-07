@@ -4,6 +4,7 @@ import SiteHeader from '../../components/SiteHeader';
 import Onboarding from '../../components/Onboarding';
 import { getMember } from '../../lib/member';
 import { db } from '../../lib/supabase';
+import { getAcademic, listFaculties } from '../../lib/faculty';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Set up your account | Instrict Quizmate' };
@@ -28,6 +29,7 @@ export default async function OnboardingPage({ searchParams }) {
     hasExams = count > 0;
   }
 
+  const [faculties, academic] = await Promise.all([listFaculties(), getAcademic(userId)]);
   const startRole = role === 'tutor' ? 'tutor' : role === 'student' ? 'student' : member?.role || null;
 
   return (
@@ -36,11 +38,14 @@ export default async function OnboardingPage({ searchParams }) {
       <Onboarding
         startRole={startRole}
         fullName={fullName}
+        faculties={faculties}
         initial={member ? {
           track: member.track || '',
           school: member.school || '',
           department: member.department || '',
           classLevel: member.class_level || '',
+          facultyId: academic.faculty_id || '',
+          semester: academic.semester || '',
           displayName: member.display_name || '',
           centre: member.centre || '',
           tracks: member.tracks || [],

@@ -4,6 +4,7 @@ import { db } from '../../../../lib/supabase';
 import { sameOrigin, cleanText } from '../../../../lib/guard';
 import { TRACKS, NEEDS_SCHOOL, CLASS_LEVELS } from '../../../../lib/member';
 import { isSchool } from '../../../../lib/schools';
+import { OPEN_LEVELS } from '../../../../lib/levels';
 
 const bad = (msg, status = 400) => NextResponse.json({ error: msg }, { status });
 
@@ -33,10 +34,28 @@ export async function POST(req) {
       if (cur?.school !== school) return bad('Pick your school from the list.');
     }
     row.track = track;
-    row.display_name = cleanText(body.displayName, 80); // what they typed; filled from Clerk below if empty
     row.school = NEEDS_SCHOOL.has(track) ? school : null;
     row.department = track === 'university' ? cleanText(body.department, 80) : null;
     row.class_level = track === 'university' && CLASS_LEVELS.includes(String(body.classLevel)) ? String(body.classLevel) : null;
+    row.faculty_id = null;
+    row.semester = null;
+    if (track === 'university') {
+      if (!row.department) return bad('Tell us your department.');
+      // Only open levels can be newly picked. A level saved earlier can stay as it is.
+      if (!row.class_level) return bad('Choose your level.');
+      if (!OPEN_LEVELS.includes(row.class_level)) {
+        const { data: cur } = await db().from('members').select('class_level').eq('clerk_id', userId).maybeSingle();
+        if (cur?.class_level !== row.class_level) return bad('That level is coming soon. Choose 100 level for now.');
+      }
+      if (body.semester !== 'first' && body.semester !== 'second') return bad('Choose your semester.');
+      row.semester = body.semester;
+      const { count: any } = await db().from('faculties').select('id', { count: 'exact', head: true }).eq('hidden', false);
+      if (any > 0) {
+        const { data: f } = await db().from('faculties').select('id').eq('id', String(body.facultyId || '')).eq('hidden', false).maybeSingle();
+        if (!f) return bad('Choose your faculty.');
+        row.faculty_id = f.id;
+      }
+    }
   } else {
     const name = cleanText(body.displayName, 80);
     if (!name) return bad('Enter the name students will see.');
@@ -68,15 +87,8 @@ export async function POST(req) {
   try {
     const user = await currentUser();
     row.email = user?.primaryEmailAddress?.emailAddress?.slice(0, 200) || null;
-    if (role === 'student' && !row.display_name) row.display_name = cleanText(user?.fullName || user?.firstName, 80);
+    if (role === 'student') row.display_name = cleanText(user?.firstName, 80);
   } catch {}
-
-  // A student must have a name. Keep the one already saved if nothing new came in.
-  if (role === 'student' && !row.display_name) {
-    const { data: cur } = await db().from('members').select('display_name').eq('clerk_id', userId).maybeSingle();
-    if (cur?.display_name?.trim()) row.display_name = cur.display_name;
-    else return bad('Enter your name.');
-  }
 
   const supabase = db();
   const { error } = await supabase.from('members').upsert(row, { onConflict: 'clerk_id' });

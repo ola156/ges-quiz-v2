@@ -7,6 +7,8 @@ import AdminStudy from '../../components/AdminStudy';
 import AdminStudents from '../../components/AdminStudents';
 import AdminReaders from '../../components/AdminReaders';
 import AdminAttempts from '../../components/AdminAttempts';
+import AdminFaculties from '../../components/AdminFaculties';
+import AdminPayments from '../../components/AdminPayments';
 import NavFrame from '../../components/NavFrame';
 import ThemeToggle from '../../components/ThemeToggle';
 import { SCHOOLS } from '../../lib/schools';
@@ -469,6 +471,8 @@ export default function Admin() {
     { id: 'manage', label: 'Quizzes', icon: 'M4 6h16 M4 12h16 M4 18h16', count: counts.all },
     { id: 'attempts', label: 'Attempts', icon: 'M3 3v18h18 M7 15l4-4 3 3 5-6', count: counts.attempts },
     { id: 'students', label: 'Students', icon: 'M12 12a4 4 0 100-8 4 4 0 000 8z M4 21c0-4 4-6 8-6s8 2 8 6', count: stud?.total },
+    { id: 'payments', label: 'Payments', icon: 'M3 7h18v12H3z M3 11h18 M7 15h3', count: undefined },
+    { id: 'faculties', label: 'Faculties', icon: 'M3 21h18 M5 21V8l7-5 7 5v13 M9 21v-6h6v6', count: undefined },
     { id: 'study', label: 'Study content', icon: 'M4 5a2 2 0 012-2h13v16H6a2 2 0 00-2 2z M4 21V5 M9 7h6' },
     { id: 'readers', label: 'Readers', icon: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z M12 15a3 3 0 100-6 3 3 0 000 6z' },
     { id: 'tutors', label: 'Tutors', icon: 'M12 3l10 5-10 5L2 8z M6 10.5V16c0 1.5 3 3 6 3s6-1.5 6-3v-5.5', count: waiting.length || undefined, alert: waiting.length > 0 },
@@ -814,6 +818,10 @@ export default function Admin() {
       {view === 'readers' && <AdminReaders pw={pw} />}
 
       {view === 'attempts' && <AdminAttempts pw={pw} />}
+
+      {view === 'faculties' && <AdminFaculties pw={pw} />}
+
+      {view === 'payments' && <AdminPayments pw={pw} />}
 
       {view === 'students' && <AdminStudents pw={pw} flash={flash} />}
 

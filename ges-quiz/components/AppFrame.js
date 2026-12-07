@@ -4,6 +4,8 @@ import { UserButton } from '@clerk/nextjs';
 import NavFrame from './NavFrame';
 import ThemeToggle from './ThemeToggle';
 import { getMember } from '../lib/member';
+import { getAccess } from '../lib/access';
+import AccessBanner from './AccessBanner';
 
 const HOME = 'M3 11l9-8 9 8 M5 10v10h14V10';
 const BOOK = 'M4 4h6a3 3 0 013 3v13a2 2 0 00-2-2H4z M20 4h-6a3 3 0 00-3 3v13a2 2 0 012-2h7z';
@@ -39,6 +41,7 @@ export default async function AppFrame({ children }) {
   const { userId } = await auth();
   const member = userId ? await getMember(userId) : null;
   const role = member?.role === 'tutor' ? 'tutor' : 'student';
+  const access = role === 'student' && userId ? await getAccess(userId) : null;
 
   const brand = <Link href="/" className="nf-brand" aria-label="Instrict Quizmate home">Instrict <span>Quizmate</span></Link>;
   return (
@@ -47,6 +50,7 @@ export default async function AppFrame({ children }) {
       brand={brand}
       tools={<><ThemeToggle /><UserButton afterSignOutUrl="/" /></>}
     >
+      <AccessBanner access={access} />
       {children}
     </NavFrame>
   );
