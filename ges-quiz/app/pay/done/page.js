@@ -1,7 +1,5 @@
 import Link from 'next/link';
-import { redirect } from 'next/navigation';
 import { auth } from '@clerk/nextjs/server';
-import { db } from '../../../lib/supabase';
 import { settlePayment } from '../../../lib/access';
 
 export const dynamic = 'force-dynamic';
@@ -9,15 +7,15 @@ export const metadata = { title: 'Payment | Instrict Quizmate', robots: { index:
 
 // Where Paystack sends the student back. The payment is checked with Paystack here, so access does not wait for the webhook.
 export default async function Done({ searchParams }) {
+  // The student may come back from Paystack without a live session (Clerk can drop it on the way back). The payment
+  // is confirmed with Paystack and credited only to the account that started it, so no sign-in is needed to settle it.
   const { userId } = await auth();
-  if (!userId) redirect('/sign-in');
   const sp = await searchParams;
   const reference = String(sp?.reference || sp?.trxref || '').slice(0, 80);
 
   let state = 'unknown';
   if (reference) {
-    const { data: own } = await db().from('payments').select('clerk_id').eq('reference', reference).maybeSingle();
-    if (own && own.clerk_id === userId) state = (await settlePayment(reference)).state;
+    state = (await settlePayment(reference)).state;
   }
 
   const view = {
@@ -34,7 +32,9 @@ export default async function Done({ searchParams }) {
       <p className="muted">{view[1]}</p>
       {reference && <p className="muted small">Reference: {reference}</p>}
       <div className="row">
-        {state === 'success' ? (
+        {!userId ? (
+          <Link href="/sign-in?redirect_url=/dashboard" className="btn">{state === 'success' ? 'Sign in to continue' : 'Sign in'}</Link>
+        ) : state === 'success' ? (
           <>
             <Link href="/study" className="btn">Go to Study</Link>
             <Link href="/practice" className="btn ghost">Practice</Link>

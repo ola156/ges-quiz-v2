@@ -36,6 +36,11 @@ export async function POST(req) {
     email: member.email, naira: plan.price, reference, callback: `${origin}/pay/done`, metadata: { clerk_id: userId, plan: plan.id },
   });
   const url = json?.data?.authorization_url;
-  if (!ok || !url) return bad('Paystack could not start the payment. Try again.', 502);
+  if (!ok || !url) {
+    const why = typeof json?.message === 'string' ? json.message.slice(0, 160) : '';
+    console.error('Paystack initialize failed:', JSON.stringify(json || {}).slice(0, 400));
+    await db().from('payments').update({ status: 'failed' }).eq('reference', reference).eq('status', 'pending');
+    return bad(`Paystack could not start the payment${why ? `: ${why}` : ''}. Try again.`, 502);
+  }
   return NextResponse.json({ url });
 }
