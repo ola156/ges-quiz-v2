@@ -407,7 +407,7 @@ export default function StudyRunner({ subtopicId, cards, questions, initial, bac
               className={`opt sq ${picked ? 'picked' : ''}`}
               onClick={() => pick(n, orig)}
               aria-pressed={picked || undefined}
-              style={isRight ? { borderColor: 'var(--ok)', background: 'rgba(52, 211, 153, 0.18)', cursor: 'default' } : isWrong ? { borderColor: 'var(--bad)', background: 'rgba(248, 113, 113, 0.18)', cursor: 'default' } : !exam && done ? { cursor: 'default' } : undefined}
+              style={isRight ? { borderColor: 'var(--ok)', background: 'rgba(52, 211, 153, 0.18)', color: 'var(--on-dark)', cursor: 'default' } : isWrong ? { borderColor: 'var(--bad)', background: 'rgba(248, 113, 113, 0.18)', color: 'var(--on-dark)', cursor: 'default' } : !exam && done ? { cursor: 'default' } : undefined}
             >
               <span className="letter">{LETTERS[pos]}</span>
               <span><Rich text={q.o[orig]} /></span>
