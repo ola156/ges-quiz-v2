@@ -4,6 +4,7 @@ import { db } from '../../../lib/supabase';
 import { sameOrigin } from '../../../lib/guard';
 import { getMember } from '../../../lib/member';
 import { getAccess } from '../../../lib/access';
+import { limited } from '../../../lib/ratelimit';
 import { loadQuestions, makeToken, pickQuestions, readToken, MAX_QUESTIONS, MAX_SUBJECTS, MAX_TOTAL } from '../../../lib/practice';
 
 const bad = (msg, status = 400) => NextResponse.json({ error: msg }, { status });
@@ -17,6 +18,7 @@ export async function POST(req) {
   if (!sameOrigin(req)) return bad('Request refused.', 403);
   let body;
   try { body = await req.json(); } catch { return bad('Bad request'); }
+  if (limited(`practice:${userId}`, 40, 10 * 60 * 1000)) return bad('Too many requests. Wait a few minutes and try again.', 429);
 
   if (body.action === 'start') {
     const member = await getMember(userId);

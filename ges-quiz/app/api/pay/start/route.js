@@ -6,6 +6,7 @@ import { sameOrigin } from '../../../../lib/guard';
 import { getMember } from '../../../../lib/member';
 import { getSettings, plansFor } from '../../../../lib/access';
 import { initialize, paystackReady } from '../../../../lib/paystack';
+import { limited } from '../../../../lib/ratelimit';
 
 const bad = (error, status = 400) => NextResponse.json({ error }, { status });
 
@@ -15,8 +16,14 @@ export async function POST(req) {
   if (!userId) return bad('Please sign in again.', 401);
   if (!sameOrigin(req)) return bad('Request refused.', 403);
   if (!paystackReady()) return bad('Payments are not set up yet. Please try again soon.', 503);
+  if (limited(`pay:${userId}`, 8, 10 * 60 * 1000)) return bad('Too many attempts. Wait a few minutes and try again.', 429);
   let b;
   try { b = await req.json(); } catch { return bad('Bad request'); }
+
+  // Never keep more than a handful of unfinished payments per student, so the table cannot be filled with junk.
+  const since = new Date(Date.now() - 3600000).toISOString();
+  const { count: open } = await db().from('payments').select('id', { count: 'exact', head: true }).eq('clerk_id', userId).eq('status', 'pending').gt('created_at', since);
+  if ((open || 0) >= 10) return bad('Too many unfinished payments. Wait an hour and try again.', 429);
 
   const member = await getMember(userId);
   if (!member || member.role === 'tutor') return bad('Only students can subscribe.', 403);

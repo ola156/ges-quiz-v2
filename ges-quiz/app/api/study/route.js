@@ -4,6 +4,8 @@ import { db } from '../../../lib/supabase';
 import { sameOrigin } from '../../../lib/guard';
 import { getLesson, PASS_MARK } from '../../../lib/study';
 import { getMember } from '../../../lib/member';
+import { getAccess } from '../../../lib/access';
+import { limited } from '../../../lib/ratelimit';
 
 const bad = (msg, status = 400) => NextResponse.json({ error: msg }, { status });
 
@@ -16,6 +18,7 @@ export async function POST(req) {
   const { userId } = await auth();
   if (!userId) return bad('Please sign in again.', 401);
   if (!sameOrigin(req)) return bad('Request refused.', 403);
+  if (limited(`study:${userId}`, 150, 10 * 60 * 1000)) return bad('Too many requests. Wait a few minutes and try again.', 429);
 
   let body;
   try { body = await req.json(); } catch { return bad('Bad request'); }
@@ -23,13 +26,16 @@ export async function POST(req) {
   if (!['key', 'cards', 'submit'].includes(action)) return bad('Bad request');
   const supabase = db();
 
-  const [member, lesson, haveRes] = await Promise.all([
+  // When the paywall is on, a student whose trial has ended cannot read answers or save scores through the API either.
+  const [member, lesson, access, haveRes] = await Promise.all([
     getMember(userId),
     getLesson(body.subtopicId),
+    getAccess(userId),
     action === 'submit'
       ? supabase.from('study_progress').select('cards_done, best_score, total, attempts').eq('clerk_id', userId).eq('subtopic_id', String(body.subtopicId).slice(0, 80)).maybeSingle()
       : Promise.resolve({ data: null }),
   ]);
+  if (!access.allowed) return bad('Your free trial has ended. Pick a plan to keep studying.', 402);
   if (!lesson || (lesson.school && lesson.school !== member?.school)) return bad('Topic not found', 404);
   const questions = lesson.questions;
 
